@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Police Escape</title>
+    <link rel="stylesheet" href="style.css?v=3">
+</head>
+<body>
+    <canvas id="game"></canvas>
+
+    <div id="nightTint"></div>
+
+    <div id="hud">
+        <div id="score"><span class="cashIcon">$</span><span id="scoreVal">0</span></div>
+        <div id="stats">
+            <div id="copsOut">COPS: 0</div>
+            <div id="timeAlive">0m 0s</div>
+        </div>
+    </div>
+
+    <div id="speedo">
+        <div id="speedVal">0 km/h</div>
+        <div id="speedTrack"><div id="speedFill"></div></div>
+    </div>
+
+    <div id="controls">
+        W / &uarr; = accelerate &nbsp; S / &darr; = brake / reverse &nbsp; A D / &larr; &rarr; = steer
+    </div>
+
+    <div id="bust">
+        <div class="bustGlow left"></div>
+        <div class="bustGlow right"></div>
+        <div id="bustTrack"><div id="bustFill"></div></div>
+    </div>
+
+    <div id="edgeGlowL" class="edgeGlow"></div>
+    <div id="edgeGlowR" class="edgeGlow"></div>
+
+    <div id="wasted">
+        <div id="wastedTitle">WASTED</div>
+        <div id="wastedTime">You survived 0m 0s</div>
+        <div id="wastedScore">Score: 0</div>
+        <div id="wastedButtons">
+            <button id="playAgain">Play Again</button>
+            <button id="mainMenu">Return to Main Menu</button>
+        </div>
+    </div>
+
+    <div id="menu">
+        <div id="menuCard">
+            <div id="menuTitle"></div>
+            <div id="menuSub">TOP-DOWN COPS &amp; GETAWAY DRIVING</div>
+
+            <!-- ===== Screen 1: main ===== -->
+            <div class="menuScreen" id="screenMain">
+                <button id="btnSingle" class="menuBtn primary">SINGLE PLAYER</button>
+                <button id="btnMulti" class="menuBtn">MULTIPLAYER</button>
+            </div>
+
+            <!-- ===== Screen 2: single player ===== -->
+            <div class="menuScreen hidden" id="screenSingle">
+                <button id="btnStart" class="menuBtn primary">START</button>
+
+                <div class="fieldLabel">SETTINGS</div>
+                <button id="btnNight" class="menuBtn">DAY / NIGHT</button>
+
+                <button id="btnBack1" class="menuBtn small backBtn">BACK</button>
+            </div>
+
+            <!-- ===== Screen 3: multiplayer ===== -->
+            <div class="menuScreen hidden" id="screenMulti">
+                <div class="fieldLabel">USERNAME</div>
+                <input id="usernameInput" maxlength="14" placeholder="your name"
+                       autocomplete="off" spellcheck="false">
+
+                <button id="btnHost" class="menuBtn primary">CREATE ROOM</button>
+
+                <div class="fieldLabel">JOIN A ROOM</div>
+                <div class="menuRow">
+                    <input id="roomInput" maxlength="6" placeholder="CODE"
+                           autocomplete="off" spellcheck="false">
+                    <button id="btnJoin" class="menuBtn">JOIN</button>
+                </div>
+
+                <div class="fieldLabel">JOIN AS</div>
+                <div class="menuRow" id="roleRow">
+                    <button class="roleBtn selected" data-role="player">DRIVE</button>
+                    <button class="roleBtn" data-role="spectator">SPECTATE</button>
+                </div>
+
+                <button id="btnBack2" class="menuBtn small backBtn">BACK</button>
+            </div>
+
+            <!-- ===== Screen 4: room lobby (host sees kick + day/night) ===== -->
+            <div class="menuScreen hidden" id="screenRoom">
+                <div class="fieldLabel">ROOM CODE</div>
+                <div id="roomCodeBig">------</div>
+
+                <div class="fieldLabel">PLAYERS</div>
+                <div id="playerList"></div>
+
+                <div class="menuRow" id="hostRow">
+                    <button id="btnNightRoom" class="menuBtn">DAY / NIGHT</button>
+                    <button id="btnLeaveRoom" class="menuBtn">LEAVE</button>
+                </div>
+            </div>
+
+            <div id="codeRow" class="hidden">
+                <input id="codeInput" maxlength="20" placeholder="ENTER CODE"
+                       autocomplete="off" spellcheck="false">
+                <button id="btnCodeOk" class="menuBtn small">OK</button>
+                <button id="btnCodeCancel" class="menuBtn small">X</button>
+            </div>
+
+            <div id="menuStatus"></div>
+
+            <div id="menuFooter">
+                <span id="menuHint">WASD to drive &nbsp;&bull;&nbsp; C for a cop</span>
+            </div>
+        </div>
+    </div>
+
+    <script src="game.js?v=40"></script>
+</body>
+</html>

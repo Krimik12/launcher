@@ -1,0 +1,569 @@
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #4caf50;
+}
+
+#game {
+    display: block;
+}
+
+#hud {
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    right: 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    pointer-events: none;
+    user-select: none;
+    z-index: 6;
+}
+
+#score {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font: bold 26px/1 monospace;
+    color: #ffd54f;
+    background: rgba(0, 0, 0, 0.55);
+    border: 2px solid rgba(255, 213, 79, 0.55);
+    padding: 10px 16px;
+    border-radius: 8px;
+    text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.6);
+}
+
+#score .cashIcon {
+    color: #66bb6a;
+    font-size: 30px;
+}
+
+#stats {
+    text-align: right;
+    font: bold 15px/1.7 monospace;
+    color: #ffffff;
+    background: rgba(0, 0, 0, 0.5);
+    padding: 8px 14px;
+    border-radius: 8px;
+    text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.5);
+}
+
+#copsOut {
+    color: #64b5f6;
+}
+
+#speedo {
+    position: fixed;
+    right: 14px;
+    bottom: 14px;
+    width: 260px;
+    pointer-events: none;
+    user-select: none;
+    z-index: 6;
+}
+
+#speedVal {
+    font: bold 30px/1 monospace;
+    color: #ffffff;
+    text-align: right;
+    text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.6);
+    margin-bottom: 6px;
+}
+
+#speedTrack {
+    height: 14px;
+    background: rgba(0, 0, 0, 0.55);
+    border: 2px solid rgba(255, 255, 255, 0.85);
+    border-radius: 7px;
+    overflow: hidden;
+}
+
+#speedFill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #40c4ff 0%, #7c4dff 100%);
+}
+
+#controls {
+    position: fixed;
+    bottom: 12px;
+    left: 12px;
+    color: rgba(255, 255, 255, 0.92);
+    font: bold 13px/1.5 monospace;
+    background: rgba(0, 0, 0, 0.55);
+    border: 2px solid rgba(255, 255, 255, 0.35);
+    padding: 8px 14px;
+    border-radius: 8px;
+    text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.5);
+    pointer-events: none;
+    user-select: none;
+    z-index: 6;
+}
+
+/* ---------------------------------------------------------------
+   Main menu - same chip look as the in-game HUD (dark panel,
+   monospace, coloured border, hard text shadow)
+   --------------------------------------------------------------- */
+#menu {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background:
+        radial-gradient(ellipse at 50% 30%, rgba(30, 40, 70, 0.82),
+                        rgba(4, 6, 14, 0.94));
+    z-index: 20;
+    user-select: none;
+}
+
+#menu.hidden { display: none; }
+
+#menuCard {
+    width: min(460px, 92vw);
+    background: rgba(0, 0, 0, 0.6);
+    border: 2px solid rgba(255, 255, 255, 0.45);
+    border-radius: 10px;
+    padding: 26px 30px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    box-shadow: 0 18px 60px rgba(0, 0, 0, 0.7);
+}
+
+#menuTitle {
+    font: bold 40px/1.05 monospace;
+    color: #ffd54f;
+    text-align: center;
+    letter-spacing: 3px;
+    text-shadow: 3px 3px 0 rgba(0, 0, 0, 0.75);
+}
+
+#menuTitle .word {
+    display: inline-block;
+    white-space: nowrap;
+}
+
+#menuTitle span {
+    cursor: default;
+    display: inline-block;
+    transition: transform 0.08s, color 0.08s;
+}
+
+#menuTitle span.cheat {
+    cursor: pointer;
+}
+
+#menuTitle span.cheat:hover {
+    color: #fff59d;
+    transform: translateY(-3px) scale(1.12);
+}
+
+#codeRow {
+    display: flex;
+    gap: 8px;
+    align-items: stretch;
+}
+
+#codeRow.hidden { display: none; }
+
+#codeInput {
+    flex: 1;
+    min-width: 0;
+    font: bold 16px/1 monospace;
+    color: #ffffff;
+    background: rgba(10, 14, 28, 0.9);
+    border: 2px solid #7c4dff;
+    border-radius: 8px;
+    padding: 10px 12px;
+    outline: none;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    text-align: center;
+}
+
+#codeInput:focus {
+    box-shadow: 0 0 0 3px rgba(124, 77, 255, 0.3);
+}
+
+#codeRow .menuBtn { padding: 10px 14px; }
+
+/* Menu screens (main / single / multi / room) */
+.menuScreen {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.menuScreen.hidden { display: none; }
+
+.backBtn {
+    align-self: center;
+    border-color: rgba(255, 255, 255, 0.35);
+    color: rgba(255, 255, 255, 0.75);
+    margin-top: 4px;
+}
+
+/* Room lobby */
+#roomCodeBig {
+    font: bold 34px/1 monospace;
+    color: #ffd54f;
+    text-align: center;
+    letter-spacing: 8px;
+    background: rgba(10, 14, 28, 0.9);
+    border: 2px dashed rgba(255, 213, 79, 0.7);
+    border-radius: 8px;
+    padding: 12px;
+    text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.6);
+    cursor: pointer;
+    user-select: all;
+}
+
+#roomCodeBig:hover { border-color: #ffd54f; }
+
+#playerList {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 168px;
+    overflow-y: auto;
+}
+
+.playerRow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font: bold 15px/1 monospace;
+    color: #ffffff;
+    background: rgba(14, 18, 34, 0.9);
+    border: 2px solid rgba(255, 255, 255, 0.25);
+    border-radius: 8px;
+    padding: 10px 12px;
+    text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.5);
+}
+
+.playerRow.me { border-color: #40c4ff; }
+
+.playerRow .pName { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+
+.playerRow .pTag {
+    font-size: 11px;
+    letter-spacing: 2px;
+    color: #ffd54f;
+    border: 1px solid rgba(255, 213, 79, 0.6);
+    border-radius: 4px;
+    padding: 3px 6px;
+}
+
+.playerRow .pTag.spec { color: #b388ff; border-color: rgba(179, 136, 255, 0.6); }
+
+.kickBtn {
+    font: bold 12px/1 monospace;
+    letter-spacing: 1px;
+    color: #ff8a80;
+    background: rgba(60, 16, 16, 0.9);
+    border: 2px solid rgba(255, 138, 128, 0.6);
+    border-radius: 6px;
+    padding: 6px 9px;
+    cursor: pointer;
+}
+
+.kickBtn:hover { background: rgba(90, 22, 22, 0.95); }
+
+#hostRow .menuBtn { flex: 1; }
+
+#menuSub {
+    font: bold 12px/1 monospace;
+    color: #64b5f6;
+    text-align: center;
+    letter-spacing: 4px;
+    margin-bottom: 6px;
+}
+
+.fieldLabel {
+    font: bold 12px/1 monospace;
+    color: #9aa4bd;
+    letter-spacing: 3px;
+    margin-top: 4px;
+}
+
+#usernameInput,
+#roomInput {
+    font: bold 18px/1 monospace;
+    color: #ffffff;
+    background: rgba(10, 14, 28, 0.9);
+    border: 2px solid rgba(255, 255, 255, 0.35);
+    border-radius: 8px;
+    padding: 12px 14px;
+    outline: none;
+    text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.5);
+}
+
+#usernameInput:focus,
+#roomInput:focus {
+    border-color: #40c4ff;
+    box-shadow: 0 0 0 3px rgba(64, 196, 255, 0.25);
+}
+
+#usernameInput::placeholder,
+#roomInput::placeholder {
+    color: rgba(255, 255, 255, 0.35);
+}
+
+.menuBtn {
+    color: #ffffff;
+    font: bold 16px/1 monospace;
+    letter-spacing: 2px;
+    background: rgba(20, 24, 40, 0.9);
+    border: 2px solid #4c6ef5;
+    border-radius: 8px;
+    padding: 14px 18px;
+    cursor: pointer;
+    text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.5);
+    transition: background 0.1s, transform 0.05s;
+}
+
+.menuBtn:hover { background: rgba(40, 48, 80, 0.95); }
+.menuBtn:active { transform: translateY(1px); }
+
+.menuBtn.primary {
+    background: rgba(18, 60, 34, 0.92);
+    border-color: #66bb6a;
+    font-size: 18px;
+    padding: 16px 18px;
+}
+
+.menuBtn.primary:hover { background: rgba(26, 84, 48, 0.95); }
+
+.menuBtn.small {
+    font-size: 13px;
+    padding: 10px 12px;
+    border-color: #7c4dff;
+}
+
+.menuRow {
+    display: flex;
+    gap: 10px;
+    align-items: stretch;
+}
+
+.menuRow .menuBtn { flex: 1; }
+
+#roomInput {
+    flex: 1;
+    min-width: 0;
+    text-transform: uppercase;
+    text-align: center;
+    letter-spacing: 4px;
+    font-size: 16px;
+}
+
+.roleBtn {
+    flex: 1;
+    color: #ffffff;
+    font: bold 15px/1 monospace;
+    letter-spacing: 2px;
+    background: rgba(14, 18, 34, 0.9);
+    border: 2px solid rgba(255, 255, 255, 0.3);
+    border-radius: 8px;
+    padding: 13px 10px;
+    cursor: pointer;
+}
+
+.roleBtn.selected {
+    border-color: #40c4ff;
+    background: rgba(20, 60, 90, 0.95);
+    box-shadow: 0 0 0 3px rgba(64, 196, 255, 0.22);
+}
+
+#menuStatus {
+    min-height: 22px;
+    font: bold 14px/1.5 monospace;
+    color: #ffd54f;
+    text-align: center;
+    text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+#menuStatus.err { color: #ff8a80; }
+
+#menuFooter {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.15);
+    padding-top: 14px;
+}
+
+#menuHint {
+    font: 12px/1.4 monospace;
+    color: rgba(255, 255, 255, 0.55);
+    text-align: right;
+}
+
+/* Day/night tint over the whole world (below the HUD) */
+#nightTint {
+    position: fixed;
+    inset: 0;
+    background: rgba(10, 16, 56, 0.52);
+    mix-blend-mode: multiply;
+    pointer-events: none;
+    z-index: 3;
+    display: none;
+}
+
+#nightTint.on { display: block; }
+
+#bust {
+    position: fixed;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 520px;
+    height: 30px;
+    --bust: 0;
+    display: none;
+    pointer-events: none;
+    user-select: none;
+    z-index: 5;
+}
+
+#bustTrack {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    background: rgba(0, 0, 0, 0.6);
+    border: 3px solid rgba(255, 255, 255, 0.95);
+    border-radius: 15px;
+    overflow: hidden;
+    box-shadow: 0 0 calc(4px + var(--bust) * 34px) rgba(124, 77, 255,
+               calc(0.15 + var(--bust) * 0.75));
+}
+
+#bustFill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #2979ff 0%, #7c4dff 45%, #ff1744 100%);
+    border-radius: 12px 0 0 12px;
+}
+
+/* Red / blue siren spill beside the bar - the fuller the meter, the
+   bigger and brighter these pulse */
+.bustGlow {
+    position: absolute;
+    top: -14px;
+    bottom: -14px;
+    width: calc(30px + var(--bust) * 90px);
+    filter: blur(10px);
+    animation: siren 0.55s ease-in-out infinite alternate;
+    pointer-events: none;
+}
+
+.bustGlow.left {
+    left: calc(-24px - var(--bust) * 70px);
+    background: radial-gradient(closest-side, rgba(41, 121, 255, 0.95), rgba(41, 121, 255, 0));
+}
+
+.bustGlow.right {
+    right: calc(-24px - var(--bust) * 70px);
+    background: radial-gradient(closest-side, rgba(255, 23, 68, 0.95), rgba(255, 23, 68, 0));
+}
+
+@keyframes siren {
+    from { opacity: calc(var(--bust) * 0.3); }
+    to   { opacity: calc(var(--bust) * 1); }
+}
+
+/* Same glow copied to the screen edges: you can keep your eyes on the
+   road and still see (peripherally) how close you are to getting caught */
+.edgeGlow {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    width: calc(30px + var(--bust) * 200px);
+    opacity: calc(var(--bust) * 0.95);
+    filter: blur(18px);
+    animation: siren 0.55s ease-in-out infinite alternate;
+    pointer-events: none;
+    z-index: 4;
+}
+
+#edgeGlowL {
+    left: 0;
+    background: linear-gradient(90deg, rgba(41, 121, 255, 0.9), rgba(41, 121, 255, 0));
+}
+
+#edgeGlowR {
+    right: 0;
+    background: linear-gradient(270deg, rgba(255, 23, 68, 0.9), rgba(255, 23, 68, 0));
+}
+
+#wasted {
+    position: fixed;
+    inset: 0;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 22px;
+    background: radial-gradient(ellipse at center, rgba(120, 0, 0, 0.55), rgba(0, 0, 0, 0.88));
+    z-index: 10;
+    user-select: none;
+}
+
+#wastedTitle {
+    font: bold 76px/1 monospace;
+    color: #ff5252;
+    letter-spacing: 10px;
+    text-shadow: 3px 3px 0 rgba(0, 0, 0, 0.8);
+}
+
+#wastedTime {
+    font: bold 22px/1.4 monospace;
+    color: #ffffff;
+    background: rgba(0, 0, 0, 0.55);
+    padding: 10px 22px;
+    border-radius: 6px;
+}
+
+#wastedScore {
+    font: bold 26px/1.2 monospace;
+    color: #ffd54f;
+    background: rgba(0, 0, 0, 0.55);
+    padding: 8px 22px;
+    border-radius: 6px;
+    text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+#wastedButtons {
+    display: flex;
+    gap: 14px;
+}
+
+#wastedButtons button {
+    color: #ffffff;
+    font: bold 16px/1 monospace;
+    background: rgba(20, 24, 40, 0.9);
+    border: 2px solid #4c6ef5;
+    border-radius: 6px;
+    padding: 12px 20px;
+    cursor: pointer;
+    text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.5);
+}
+
+#wastedButtons button:hover {
+    background: rgba(40, 48, 80, 0.95);
+}
+
+#wastedButtons button:active {
+    transform: translateY(1px);
+}
