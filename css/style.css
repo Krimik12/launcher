@@ -798,6 +798,52 @@ code {
   background: #000;
 }
 
+/* Slow-game load warning shown over the TV picture (Minecraft).
+   Sits above the iframe, below the glass reflection. */
+.tv-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+  background: rgba(3, 5, 10, 0.94);
+}
+.tv-loading[hidden] { display: none; }
+
+.tv-loading-card { max-width: 440px; }
+
+.tv-loading-spinner {
+  display: block;
+  width: 40px;
+  height: 40px;
+  margin: 0 auto 18px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.14);
+  border-top-color: var(--accent, #5ab0ff);
+  animation: tv-spin 0.9s linear infinite;
+}
+@keyframes tv-spin { to { transform: rotate(360deg); } }
+
+.tv-loading-title {
+  font: 800 17px/1.4 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  letter-spacing: 3px;
+  color: #fff;
+  margin: 0 0 12px;
+  animation: tv-blink 1.4s ease-in-out infinite;
+}
+@keyframes tv-blink { 50% { opacity: 0.45; } }
+
+.tv-loading-text {
+  font-size: 14px;
+  line-height: 1.65;
+  color: rgba(255, 255, 255, 0.62);
+  margin: 0;
+}
+.tv-loading-text strong { color: #fff; }
+
 /* Faint glass reflection + edge vignette over the picture.
    pointer-events: none - it can never eat a click or a key. */
 .tv-glass {

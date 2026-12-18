@@ -17,6 +17,9 @@
                         | "minecraft" | "christmas" | "arcade"
                         (see css/style.css, .card[data-theme="..."])
      accent   glow colour for this card (any CSS colour).
+     slowLoad optional true = the TV shows a "takes 1-3 minutes to load"
+                        warning over the screen until the game page
+                        finishes loading (for huge games like Minecraft).
      icon     optional  path to a banner/icon image, e.g.
                         "assets/icons/police-escape.png".
                         null = pure CSS art (no image).
@@ -51,6 +54,7 @@ const GAMES = [
     status: "playable",
     theme: "minecraft",
     accent: "#79c05a",
+    slowLoad: true,
     icon: null
   },
   {

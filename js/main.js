@@ -260,6 +260,8 @@
   const tvOverlay = $("#tvOverlay");
   const tvFrame = $("#tvFrame");
   const tvClose = $("#tvClose");
+  const tvLoading = $("#tvLoading");
+  const tvLoadingTitle = $("#tvLoadingTitle");
 
   function openTV(game) {
     if (!tvOverlay || !tvFrame || !game || !game.url) return;
@@ -269,6 +271,18 @@
     var sep = game.url.indexOf("?") >= 0 ? "&" : "?";
     tvFrame.src = game.url + sep + "bust=" + Date.now();
     tvFrame.title = game.title || "Game";
+    // Slow games (Minecraft) show a "1-3 minutes to load" warning over the
+    // black screen; the iframe's load event takes it away when ready.
+    if (tvLoading) {
+      if (game.slowLoad) {
+        if (tvLoadingTitle) {
+          tvLoadingTitle.textContent = (game.title || "GAME").toUpperCase() + " IS LOADING…";
+        }
+        tvLoading.hidden = false;
+      } else {
+        tvLoading.hidden = true;
+      }
+    }
     tvOverlay.hidden = false;
     // Two frames so the browser registers the un-hidden state first and
     // actually runs the slide-up transition instead of jumping.
@@ -286,6 +300,7 @@
   function closeTV() {
     if (!tvOverlay || tvOverlay.hidden) return;
     SFX.click();
+    if (tvLoading) tvLoading.hidden = true;
     tvOverlay.classList.remove("is-open");
     window.setTimeout(function () {
       tvOverlay.hidden = true;
@@ -295,6 +310,12 @@
   }
 
   if (tvClose) tvClose.addEventListener("click", closeTV);
+  // The game page is fully loaded -> drop the slow-load warning.
+  if (tvFrame) {
+    tvFrame.addEventListener("load", function () {
+      if (tvLoading) tvLoading.hidden = true;
+    });
+  }
   if (tvOverlay) {
     tvOverlay.addEventListener("click", function (e) {
       if (e.target === tvOverlay) closeTV();   // click the dark backdrop
