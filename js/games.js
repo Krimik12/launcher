@@ -13,7 +13,7 @@
                         Ignored when status is "soon".
      status   "playable" = clicking opens the game
               "soon"     = banner shows a COMING SOON badge and does nothing
-     theme    art style: "police" | "gta" | "doomscroll" | "updating" | "granny"
+     theme    art style: "police" | "doomscroll" | "updating" | "granny"
                         | "minecraft" | "christmas" | "arcade"
                         (see css/style.css, .card[data-theme="..."])
      accent   glow colour for this card (any CSS colour).
@@ -34,16 +34,6 @@ const GAMES = [
     status: "playable",
     theme: "police",
     accent: "#4da3ff",
-    icon: null
-  },
-  {
-    id: "gta-3",
-    title: "GTA 3",
-    tagline: "Liberty City is waiting.",
-    url: "GTA3/index.html",
-    status: "playable",
-    theme: "gta",
-    accent: "#ff6fd8",
     icon: null
   },
   {

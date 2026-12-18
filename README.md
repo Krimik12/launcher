@@ -60,7 +60,7 @@ Copy-paste template (delete the fields you don't need):
 | `tagline` | no  | Small line under the title. Omit or use `""` for none. |
 | `url`     | for playable games | Full `https://…` URL, or a relative path such as `"games/mygame/index.html"` if the game lives inside this folder. Ignored when `status` is `"soon"`. **A relative path opens inside the TV overlay** — the launcher never navigates away. An absolute `https://…` URL navigates the tab away from the launcher instead. |
 | `status`  | yes | `"playable"` → clicking the banner opens `url`. `"soon"` → banner is dimmed, shows a **COMING SOON** badge and does not navigate (it just toasts). |
-| `theme`   | yes | Banner art style. Built-ins: `police`, `gta`, `doomscroll`, `updating`, `arcade`. Unknown values fall back to `arcade` (see §3 for making your own). |
+| `theme`   | yes | Banner art style. Built-ins: `police`, `doomscroll`, `updating`, `granny`, `minecraft`, `christmas`, `arcade`. Unknown values fall back to `arcade` (see §3 for making your own). |
 | `accent`  | yes | Any CSS colour — drives the card's hover glow, PLAY badge and focus ring. |
 | `icon`    | no  | `null` = pure CSS art (recommended). Or a path to an image (see §2). |
 
@@ -100,12 +100,12 @@ const GAMES = [
 
 ```js
 {
-  id: "gta-3",
-  title: "GTA 3",
-  tagline: "Liberty City is waiting.",
+  id: "my-new-game",
+  title: "My New Game",
+  tagline: "Coming when it's ready.",
   url: "",
   status: "soon",
-  theme: "gta",
+  theme: "arcade",
   accent: "#ff6fd8",
   icon: null
 }
@@ -128,7 +128,7 @@ launcher/
 └── assets/
     └── icons/
         ├── police-escape.png      <- name it exactly like the game id
-        ├── gta-3.png
+        ├── minecraft.png
         └── my-new-game.webp
 ```
 

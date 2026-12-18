@@ -375,33 +375,6 @@ code {
   animation: strobe 1.6s ease-in-out infinite;
 }
 
-/* GTA 3: sunset gradient, sun disc, synthwave grid floor */
-.card[data-theme="gta"] .art {
-  background:
-    linear-gradient(180deg, #1b0733 0%, #4a1150 38%, #a8305f 66%, #ff7a5c 88%, #ffc371 100%);
-}
-.card[data-theme="gta"] .art::before {
-  content: "";
-  position: absolute;
-  left: 58%; top: 14%;
-  width: 130px; height: 130px;
-  margin: -65px 0 0 -65px;
-  border-radius: 50%;
-  background: linear-gradient(180deg, #ffe36e, #ff5f8f 70%, #ff2e88);
-  box-shadow: 0 0 60px rgba(255, 90, 140, 0.75);
-}
-.card[data-theme="gta"] .art::after {
-  content: "";
-  position: absolute;
-  inset: 62% -10% -30% -10%;
-  background:
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.35) 0 2px, transparent 2px 46px),
-    repeating-linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0 2px, transparent 2px 34px),
-    linear-gradient(180deg, rgba(20, 4, 40, 0.2), rgba(12, 2, 26, 0.9));
-  transform: perspective(240px) rotateX(58deg);
-  transform-origin: top center;
-}
-
 /* Doomscroll Simulator: phone-feed green with stacked post lines */
 .card[data-theme="doomscroll"] .art {
   background:
