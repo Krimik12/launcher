@@ -1,126 +1,111 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Police Escape</title>
-    <link rel="stylesheet" href="style.css?v=3">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="Game launcher — pick a game and play.">
+<!-- inline favicon: no extra file, no 404, still works offline/on Pages -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2305070c'/%3E%3Ccircle cx='16' cy='16' r='7' fill='%235ab0ff'/%3E%3C/svg%3E">
+<title>Launcher</title>
+<link rel="stylesheet" href="css/style.css?v=6">
 </head>
 <body>
-    <canvas id="game"></canvas>
 
-    <div id="nightTint"></div>
+  <div class="bg-glow bg-glow-1" aria-hidden="true"></div>
+  <div class="bg-glow bg-glow-2" aria-hidden="true"></div>
 
-    <div id="hud">
-        <div id="score"><span class="cashIcon">$</span><span id="scoreVal">0</span></div>
-        <div id="stats">
-            <div id="copsOut">COPS: 0</div>
-            <div id="timeAlive">0m 0s</div>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <span class="brand-name">KRIMIK</span>
+      <span class="brand-sub">LAUNCHER</span>
+    </div>
+
+    <div class="clock" id="clock" title="Current time and date">--:-- · --- -- ----</div>
+
+    <div class="controls">
+      <button id="muteBtn" class="icon-btn" type="button" aria-pressed="false" title="Mute hover sounds">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M11 5 6 9H3v6h3l5 4V5z"/>
+          <path class="wave" d="M15.5 8.5a5 5 0 0 1 0 7"/>
+          <path class="wave" d="M18.5 5.5a9 9 0 0 1 0 13"/>
+          <path class="slash" d="M22 9l-5 6M17 9l5 6"/>
+        </svg>
+      </button>
+
+      <button id="fsBtn" class="icon-btn" type="button" aria-pressed="false" title="Toggle fullscreen">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M16 21h3a2 2 0 0 0 2-2v-3M8 21H5a2 2 0 0 1-2-2v-3"/>
+        </svg>
+      </button>
+
+      <button id="aboutBtn" class="icon-btn" type="button" title="About">?</button>
+    </div>
+  </header>
+
+  <main class="main">
+    <div class="section-head">
+      <span class="section-label">LIBRARY</span>
+      <span class="section-count" id="sectionCount"></span>
+    </div>
+
+    <section class="grid" id="grid" aria-label="Games"></section>
+
+    <footer class="foot">
+      Static site · no build step · <span id="footCount">0</span> title(s) registered
+    </footer>
+  </main>
+
+  <!-- TV mode: clicking a playable game slides a TV up from the bottom
+       with the game running inside its screen (an iframe). The page URL
+       never changes - it stays exactly where the launcher was opened. -->
+  <div class="tv-overlay" id="tvOverlay" hidden>
+    <div class="tv" id="tv">
+      <div class="tv-bezel">
+        <div class="tv-screen">
+          <iframe id="tvFrame" title="Game" src="about:blank" allow="fullscreen; autoplay"></iframe>
+          <div class="tv-glass" aria-hidden="true"></div>
         </div>
-    </div>
-
-    <div id="speedo">
-        <div id="speedVal">0 km/h</div>
-        <div id="speedTrack"><div id="speedFill"></div></div>
-    </div>
-
-    <div id="controls">
-        W / &uarr; = accelerate &nbsp; S / &darr; = brake / reverse &nbsp; A D / &larr; &rarr; = steer
-    </div>
-
-    <div id="bust">
-        <div class="bustGlow left"></div>
-        <div class="bustGlow right"></div>
-        <div id="bustTrack"><div id="bustFill"></div></div>
-    </div>
-
-    <div id="edgeGlowL" class="edgeGlow"></div>
-    <div id="edgeGlowR" class="edgeGlow"></div>
-
-    <div id="wasted">
-        <div id="wastedTitle">WASTED</div>
-        <div id="wastedTime">You survived 0m 0s</div>
-        <div id="wastedScore">Score: 0</div>
-        <div id="wastedButtons">
-            <button id="playAgain">Play Again</button>
-            <button id="mainMenu">Return to Main Menu</button>
+        <div class="tv-chin">
+          <span class="tv-led" aria-hidden="true"></span>
+          <span class="tv-brand">KRIMIK VISION</span>
+          <button class="tv-close" id="tvClose" type="button" title="Back to launcher (Esc)">&#10005; BACK</button>
         </div>
+      </div>
+      <div class="tv-feet" aria-hidden="true"><span></span><span></span></div>
     </div>
+  </div>
 
-    <div id="menu">
-        <div id="menuCard">
-            <div id="menuTitle"></div>
-            <div id="menuSub">TOP-DOWN COPS &amp; GETAWAY DRIVING</div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-            <!-- ===== Screen 1: main ===== -->
-            <div class="menuScreen" id="screenMain">
-                <button id="btnSingle" class="menuBtn primary">SINGLE PLAYER</button>
-                <button id="btnMulti" class="menuBtn">MULTIPLAYER</button>
-            </div>
+  <div class="modal" id="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <h2 id="modalTitle">About</h2>
 
-            <!-- ===== Screen 2: single player ===== -->
-            <div class="menuScreen hidden" id="screenSingle">
-                <button id="btnStart" class="menuBtn primary">START</button>
+      <p class="modal-lead">KRIMIK Launcher <span id="peDash" title="…">—</span> a tiny static arcade of browser games.<br>
+        Made by <strong>MiMo</strong> (the AI) and <strong>Kris</strong>.</p>
 
-                <div class="fieldLabel">SETTINGS</div>
-                <button id="btnNight" class="menuBtn">DAY / NIGHT</button>
+      <div class="row">
+        <span>Clock</span>
+        <span class="mono" id="modalClock">--:--</span>
+      </div>
 
-                <button id="btnBack1" class="menuBtn small backBtn">BACK</button>
-            </div>
+      <div class="row" id="pePassRow" hidden>
+        <span>Police Escape password</span>
+        <span style="display:flex;gap:8px;align-items:center;">
+          <code class="mono" id="pePass">krimik2015</code>
+          <button class="toggle" id="pePassCopy" type="button">COPY</button>
+        </span>
+      </div>
 
-            <!-- ===== Screen 3: multiplayer ===== -->
-            <div class="menuScreen hidden" id="screenMulti">
-                <div class="fieldLabel">USERNAME</div>
-                <input id="usernameInput" maxlength="14" placeholder="your name"
-                       autocomplete="off" spellcheck="false">
-
-                <button id="btnHost" class="menuBtn primary">CREATE ROOM</button>
-
-                <div class="fieldLabel">JOIN A ROOM</div>
-                <div class="menuRow">
-                    <input id="roomInput" maxlength="6" placeholder="CODE"
-                           autocomplete="off" spellcheck="false">
-                    <button id="btnJoin" class="menuBtn">JOIN</button>
-                </div>
-
-                <div class="fieldLabel">JOIN AS</div>
-                <div class="menuRow" id="roleRow">
-                    <button class="roleBtn selected" data-role="player">DRIVE</button>
-                    <button class="roleBtn" data-role="spectator">SPECTATE</button>
-                </div>
-
-                <button id="btnBack2" class="menuBtn small backBtn">BACK</button>
-            </div>
-
-            <!-- ===== Screen 4: room lobby (host sees kick + day/night) ===== -->
-            <div class="menuScreen hidden" id="screenRoom">
-                <div class="fieldLabel">ROOM CODE</div>
-                <div id="roomCodeBig">------</div>
-
-                <div class="fieldLabel">PLAYERS</div>
-                <div id="playerList"></div>
-
-                <div class="menuRow" id="hostRow">
-                    <button id="btnNightRoom" class="menuBtn">DAY / NIGHT</button>
-                    <button id="btnLeaveRoom" class="menuBtn">LEAVE</button>
-                </div>
-            </div>
-
-            <div id="codeRow" class="hidden">
-                <input id="codeInput" maxlength="20" placeholder="ENTER CODE"
-                       autocomplete="off" spellcheck="false">
-                <button id="btnCodeOk" class="menuBtn small">OK</button>
-                <button id="btnCodeCancel" class="menuBtn small">X</button>
-            </div>
-
-            <div id="menuStatus"></div>
-
-            <div id="menuFooter">
-                <span id="menuHint">WASD to drive &nbsp;&bull;&nbsp; C for a cop</span>
-            </div>
-        </div>
+      <button class="close-btn" id="modalClose" type="button">Close</button>
     </div>
+  </div>
 
-    <script src="game.js?v=40"></script>
+  <script src="js/games.js?v=6"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/main.js?v=6"></script>
 </body>
 </html>

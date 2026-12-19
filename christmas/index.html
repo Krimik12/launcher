@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Christmas Aiming Game</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Nosifer&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css?v=4" />
+</head>
+<body>
+
+  <!-- Subtle Falling Snowflakes (Outer Margins & Full Background) -->
+  <canvas id="snow-canvas"></canvas>
+
+  <!-- Top Header Bar -->
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <rect x="10.5" y="18" width="3" height="4" rx="0.5" fill="#7c4a2d"/>
+        <path d="M12 2L6 9.5H9L4.5 15H8L3.5 19H20.5L16 15H19.5L15 9.5H18L12 2Z" fill="#2ecc71"/>
+        <path d="M12 2L9 9.5H15L12 2Z" fill="#58d68d"/>
+      </svg>
+      <h1>CHRISTMAS AIMING GAME</h1>
+    </div>
+
+    <div class="stats">
+      <div class="stat-item">
+        <span class="stat-label">SCORE</span>
+        <span class="stat-value" id="score-val">0</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">BEST</span>
+        <span class="stat-value" id="best-val">0</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">TIME</span>
+        <span class="stat-value" id="time-val">60</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">HITS</span>
+        <span class="stat-value" id="hits-val">0</span>
+      </div>
+    </div>
+
+    <div class="controls" style="display:flex;align-items:center;gap:10px;min-width:90px;justify-content:flex-end;">
+      <button class="icon-btn" id="sound-btn" aria-label="Sound">
+        <svg id="sound-icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+        </svg>
+        <svg id="sound-icon-off" style="display:none;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <line x1="23" y1="9" x2="17" y2="15"></line>
+          <line x1="17" y1="9" x2="23" y2="15"></line>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Centered Game Viewport -->
+  <main>
+    <div class="stage-container">
+      <canvas id="game-canvas"></canvas>
+
+      <!-- Start Overlay -->
+      <div class="overlay" id="start-overlay">
+        <div class="modal">
+          <h2>Christmas<br>Aiming Game</h2>
+          <button class="btn btn-primary" id="start-btn">PLAY</button>
+        </div>
+      </div>
+
+      <!-- Game Over Overlay -->
+      <div class="overlay hidden" id="gameover-overlay">
+        <div class="modal">
+          <div class="modal-subtitle" id="gameover-banner">TIME'S UP</div>
+          <h2>Great shot!</h2>
+          <p id="gameover-stats-text">Time's up. Check out your score:</p>
+
+          <div class="summary-grid">
+            <div class="summary-box">
+              <div class="label">SCORE</div>
+              <div class="val" id="final-score">0</div>
+            </div>
+            <div class="summary-box">
+              <div class="label">HITS</div>
+              <div class="val" id="final-hits">0</div>
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button class="btn btn-primary" id="replay-btn">PLAY AGAIN</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Santa ghost: full-screen semi-transparent deep-fried Santa (post-jumpscare) -->
+  <div class="santa-ghost" id="santa-ghost" aria-hidden="true"></div>
+
+  <!-- Red UI tint while the Santa chaos lasts -->
+  <div class="santa-red" id="santa-red" aria-hidden="true"></div>
+
+  <!-- Santa jumpscare screen (blackout + creepy text) -->
+  <div class="jumpscare" id="jumpscare" aria-hidden="true">
+    <p class="jumpscare-text">why did you press me .....</p>
+  </div>
+
+  <!-- Footer -->
+  <footer id="footer-text">CHRISTMAS 2026</footer>
+
+  <script src="game.js?v=8"></script>
+</body>
+</html>

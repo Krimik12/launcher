@@ -6,12 +6,20 @@
     // ---------------------------------------------------------------
     var canvas = document.getElementById("game");
     var ctx = canvas.getContext("2d");
+    // Night-lighting layer: filled with darkness, headlight beams punched
+    // out of it, then laid over the frame. Declared up here because
+    // resize() (called below) sizes it alongside the main canvas.
+    var lightCanvas = document.createElement("canvas");
+    var lightCtx = lightCanvas.getContext("2d");
     // new HUD elements (the old fps/speed/seed/coords block is gone)
     var scoreEl = document.getElementById("scoreVal");
     var copsEl = document.getElementById("copsOut");
     var timeEl = document.getElementById("timeAlive");
     var speedValEl = document.getElementById("speedVal");
     var speedFillEl = document.getElementById("speedFill");
+    var myColorEl = document.getElementById("myColor");
+    var myColorSwEl = document.getElementById("myColorSw");
+    var myColorTxEl = document.getElementById("myColorTx");
 
     var width = 0;
     var height = 0;
@@ -26,6 +34,8 @@
         canvas.height = Math.floor(height * dpr);
         canvas.style.width = width + "px";
         canvas.style.height = height + "px";
+        lightCanvas.width = canvas.width;
+        lightCanvas.height = canvas.height;
     }
     window.addEventListener("resize", resize);
     resize();
@@ -49,10 +59,8 @@
 
         keys[e.code] = true;
         if (BLOCKED_KEYS[e.code]) e.preventDefault();
-        // C spawns a cruiser (the old spawn button is hidden now)
-        if (e.code === "KeyC" && !e.repeat && typeof spawnCop === "function") {
-            spawnCop();
-        }
+        // (the cop-spawn cheat key was removed: cruisers only ever arrive
+        //  on their own - every 15s survived and as replacements after a crash)
     });
 
     window.addEventListener("keyup", function (e) {
@@ -758,6 +766,7 @@
             y: cy + (iny / il) * 35,
             r: 95
         });
+        markOverviewDirty();      // the baked map is now out of date
     }
 
     // Is there a building under this point? (used by the cop lookahead.
@@ -841,9 +850,6 @@
     window.game.fullLines = { row: isFullRow, col: isFullCol };
     window.game.buildingsIn = buildingsIn;
     window.game.isPoliceCell = isPoliceCell;
-    window.game.spawnCop = spawnCop;
-
-    // (the spawn button was removed - spawnCop is bound to the C key)
 
     // Wasted screen buttons
     document.getElementById("playAgain").addEventListener("click", function () {
@@ -851,6 +857,8 @@
         this.blur();
     });
     document.getElementById("mainMenu").addEventListener("click", function () {
+        // Leaving the run from a room means leaving the room too
+        if (multiplayer && mp.code) hardLeave();
         restartGame();
         showMenu();
         this.blur();
@@ -1207,6 +1215,7 @@
     // -------------------------------------------------------------------
     var cops = [];
     window.game.cops = cops;
+    window.game.car = car;
 
     function spawnCop() {
         if (!policeCells) buildPoliceCells();
@@ -1263,6 +1272,40 @@
             ni: wrapIdx(ends[near][0]),  nj: wrapIdx(ends[near][1]),
             pi: wrapIdx(ends[1 - near][0]), pj: wrapIdx(ends[1 - near][1])
         });
+    }
+
+    // Drop a cruiser at an EXACT spot heading an EXACT way - used when
+    // another player hands you one of theirs. Same cop shape as
+    // spawnCop(), but no station lookup: it joins the street graph at
+    // the nearest intersection, "arriving" from the neighbour most
+    // opposite its heading so pickNextNode() doesn't double back on the
+    // spot. Returns the cop's index, or -1 when that intersection is a
+    // dead end (caller keeps its cop rather than losing it).
+    function spawnCopAt(x, y, a) {
+        x = ((x % MAP_SIZE) + MAP_SIZE) % MAP_SIZE;
+        y = ((y % MAP_SIZE) + MAP_SIZE) % MAP_SIZE;
+        var ni = wrapIdx(Math.round(x / CELL));
+        var nj = wrapIdx(Math.round(y / CELL));
+        var exits = nodeExits(ni, nj);
+        var hx = Math.cos(a), hy = Math.sin(a);
+        var back = null, bestDot = Infinity;
+        for (var k = 0; k < 4; k++) {
+            if (!exits[k][2]) continue;                  // no road that way
+            var ex = wrapPos(nodePos(exits[k][0]) - nodePos(ni));
+            var ey = wrapPos(nodePos(exits[k][1]) - nodePos(nj));
+            var el = Math.sqrt(ex * ex + ey * ey);
+            if (el < 1) continue;
+            var dot = (ex * hx + ey * hy) / el;          // most opposite = smallest
+            if (dot < bestDot) { bestDot = dot; back = exits[k]; }
+        }
+        if (!back) return -1;
+        cops.push({
+            x: x, y: y, angle: a, speed: 0,
+            idx: cops.length,
+            ni: ni, nj: nj,
+            pi: back[0], pj: back[1]
+        });
+        return cops.length - 1;
     }
 
     // -------------------------------------------------------------------
@@ -1601,7 +1644,10 @@
         ctx.fillStyle = "rgba(0, 0, 0, 0.22)";
         rr(-20, -9, 42, 24, 7); ctx.fill();
 
-        drawVehicleShell("#f4f6f8", "#2b3a4a");
+        // In a room your car wears the colour the host gave you, so
+        // "I'm the red one" is something you can actually see.
+        drawVehicleShell(mp.code && mp.color ? mp.color : "#f4f6f8",
+                         "#2b3a4a");
 
         // bonnet accent line, so it reads as a car and not a white box
         ctx.strokeStyle = "rgba(0, 0, 0, 0.15)";
@@ -1681,10 +1727,15 @@
         var throttle = 0;
         var steer = 0;
 
-        if (isDown("KeyW", "ArrowUp")) throttle += 1;
-        if (isDown("KeyS", "ArrowDown")) throttle -= 1;
-        if (isDown("KeyA", "ArrowLeft")) steer -= 1;
-        if (isDown("KeyD", "ArrowRight")) steer += 1;
+        // Spectating: the world keeps running, you just aren't driving.
+        // FREEZE troll: controls go dead for a few seconds.
+        var frozen = mp.spectating || Date.now() < mp.frozenUntil;
+        if (!frozen) {
+            if (isDown("KeyW", "ArrowUp")) throttle += 1;
+            if (isDown("KeyS", "ArrowDown")) throttle -= 1;
+            if (isDown("KeyA", "ArrowLeft")) steer -= 1;
+            if (isDown("KeyD", "ArrowRight")) steer += 1;
+        }
 
         // Throttle / braking / reversing
         if (throttle > 0) {
@@ -1985,6 +2036,7 @@
         bustEl.style.display = "none";
         wastedEl.style.display = "none";
         cops.length = 0;
+        mp.borrowed = 0;         // fresh chase = nothing borrowed anymore
         score = 0;
         pops.length = 0;
         booms.length = 0;
@@ -1998,6 +2050,13 @@
     }
 
     function updateBust(dt) {
+        // Spectating: your car is parked out of the way - no bust meter
+        if (mp.spectating) {
+            bust = 0;
+            bustEl.style.display = "none";
+            bustFillEl.style.width = "0%";
+            return;
+        }
         survived += dt;
         var near = Infinity;
         for (var i = 0; i < cops.length; i++) {
@@ -2014,22 +2073,106 @@
         }
         bust = Math.max(0, Math.min(1, bust));
         document.documentElement.style.setProperty("--bust", bust.toFixed(3));
-        if (bust >= 1) { showWasted(); return; }
+        if (bust >= 1) {
+            // In a room you go straight to the spectator view instead
+            // of ending the run - no "BUSTED" card, just the whole map
+            if (multiplayer && mp.code) {
+                mp.bustedRun = true;
+                becomeSpectator("SPECTATING");
+            } else showWasted();
+            return;
+        }
         bustEl.style.display = bust > 0 ? "block" : "none";
         bustFillEl.style.width = (bust * 100).toFixed(1) + "%";
     }
 
-    function draw() {
-        // Camera follows the car
-        var camX = car.x - width / 2;
-        var camY = car.y - height / 2;
+    // ---------------------------------------------------------------
+    // Night lighting. One layer of darkness is laid over the frame;
+    // headlight beams and lamp pools are punched OUT of that layer
+    // (destination-out), so wherever light falls you see the world at
+    // full brightness instead of a painted-on glow.
+    // ---------------------------------------------------------------
+    function punchPool(c2, x, y, r, a) {
+        var g = c2.createRadialGradient(x, y, r * 0.15, x, y, r);
+        g.addColorStop(0, "rgba(0,0,0," + a + ")");
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        c2.fillStyle = g;
+        c2.beginPath();
+        c2.arc(x, y, r, 0, Math.PI * 2);
+        c2.fill();
+    }
 
-        // Backdrop (normally never seen - the map wraps to cover everything)
-        ctx.fillStyle = GRASS_COLOR;
-        ctx.fillRect(0, 0, width, height);
+    // Headlight beam: an elongated pool stretched out in front of a car,
+    // rotating with it so the lit patch always leads the direction of travel.
+    function punchCone(c2, x, y, ang, len, a) {
+        c2.save();
+        c2.translate(x, y);
+        c2.rotate(ang);
+        c2.scale(1.7, 0.72);
+        var cx = len * 0.45;
+        var r = len * 0.62;
+        var g = c2.createRadialGradient(cx, 0, 10, cx, 0, r);
+        g.addColorStop(0, "rgba(0,0,0," + a + ")");
+        g.addColorStop(0.5, "rgba(0,0,0," + (a * 0.55).toFixed(3) + ")");
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        c2.fillStyle = g;
+        c2.beginPath();
+        c2.arc(cx, 0, r, 0, Math.PI * 2);
+        c2.fill();
+        c2.restore();
+    }
 
-        ctx.save();
-        ctx.translate(-camX, -camY);
+    function drawNight(camX, camY) {
+        var w = width, h = height;
+
+        // 1) blanket everything in darkness
+        lightCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        lightCtx.globalCompositeOperation = "source-over";
+        lightCtx.fillStyle = "rgba(4, 7, 24, 0.84)";
+        lightCtx.fillRect(0, 0, w, h);
+
+        // 2) punch the lights out of it
+        lightCtx.globalCompositeOperation = "destination-out";
+        // light comes from whoever the camera is watching while spectating
+        var lc = mp.spectating && mpTarget() ? mpTarget() : car;
+        var psx = wrapPos(lc.x - camX), psy = wrapPos(lc.y - camY);
+        punchCone(lightCtx, psx, psy, lc.angle, 300, 0.96);
+        punchPool(lightCtx, psx, psy, 78, 0.8);
+
+        for (var i = 0; i < cops.length; i++) {
+            var c = cops[i];
+            var sx = wrapPos(c.x - camX), sy = wrapPos(c.y - camY);
+            if (sx < -360 || sx > w + 360 || sy < -360 || sy > h + 360) continue;
+            punchCone(lightCtx, sx, sy, c.angle, 230, 0.9);
+            punchPool(lightCtx, sx, sy, 58, 0.72);
+        }
+
+        // 3) lay the light layer over the frame
+        ctx.drawImage(lightCanvas, 0, 0, w, h);
+
+        // 4) flashing red/blue siren glow on top (additive)
+        ctx.globalCompositeOperation = "lighter";
+        for (var j = 0; j < cops.length; j++) {
+            var cp = cops[j];
+            var cx2 = wrapPos(cp.x - camX), cy2 = wrapPos(cp.y - camY);
+            if (cx2 < -140 || cx2 > w + 140 || cy2 < -140 || cy2 > h + 140) continue;
+            var red = (Math.floor(clock * 7) + j) % 2 === 0;
+            var gg = ctx.createRadialGradient(cx2, cy2, 6, cx2, cy2, 95);
+            gg.addColorStop(0, red ? "rgba(255,48,64,0.55)"
+                                  : "rgba(70,120,255,0.55)");
+            gg.addColorStop(1, "rgba(0,0,0,0)");
+            ctx.fillStyle = gg;
+            ctx.beginPath();
+            ctx.arc(cx2, cy2, 95, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.globalCompositeOperation = "source-over";
+    }
+
+    // The city, drawn in world space. The caller has already applied
+    // setTransform(dpr) and save()/translate(-camX, -camY), so every
+    // coordinate in here is a world coordinate.
+    function drawWorld(camX, camY) {
 
         // Grass: fill every map-sized repeat touching the viewport, so the
         // world looks perfectly seamless across the wrap-around edges
@@ -2067,7 +2210,9 @@
         // Flat top-down buildings first, car always on top - collision
         // keeps them from ever overlapping, so no ordering tricks needed
         eachVisibleBuilding(camX, camY, drawBuilding);
-        drawCar();
+        // While spectating your own car stays out of the world entirely
+        if (!mp.spectating) drawCar();
+        drawRemotes(camX, camY);
 
         // Cop cars (drawn with wrap-around copies so one sitting near a
         // map edge still shows up when the camera wraps past it)
@@ -2090,16 +2235,237 @@
             }
         }
 
+    }
+
+    // Camera, night and screen furniture - everything that is about
+    // the viewport rather than about the city itself.
+    function drawPlayfield() {
+        // The backing store is in device pixels; draw in CSS pixels so
+        // the camera and every cull test match what is actually visible
+        // (without this, hi-DPI screens showed extra world that the
+        // culling never visited - things vanished along the right and
+        // bottom edges while still on screen).
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // Camera follows the car - or the player you're spectating
+        var focus = mp.spectating ? mpTarget() : null;
+        var camX = (focus ? focus.x : car.x) - width / 2;
+        var camY = (focus ? focus.y : car.y) - height / 2;
+
+        // Backdrop (normally never seen - the map wraps to cover everything)
+        ctx.fillStyle = GRASS_COLOR;
+        ctx.fillRect(0, 0, width, height);
+
+        ctx.save();
+        ctx.translate(-camX, -camY);
+        drawWorld(camX, camY);
         ctx.restore();
 
+        // Night: darkness over the whole frame with headlight beams
+        // punched out of it, so the road ahead genuinely lights up
+        if (typeof nightOn !== "undefined" && nightOn) drawNight(camX, camY);
+
+        // Remember where the camera sat, so a click can be mapped back
+        // onto the world: click a car to watch it, click ground to un-zoom
+        lastCamX = camX;
+        lastCamY = camY;
+    }
+
+    function updateHud() {
         // HUD: score, cops out, survival time, speed gauge
         scoreEl.textContent = score;
-        copsEl.textContent = "COPS: " + cops.length;
+        // Total across the room, not just your own tail: you have 4
+        // chasing you and they have 5 chasing them, but both of you
+        // should read 9 - the same cruisers, split by who they're on.
+        var copTotal = cops.length;
+        for (var rr2 in remoteCars) copTotal += remoteCars[rr2].cops.length;
+        copsEl.textContent = "COPS: " + copTotal;
         timeEl.textContent = fmtTime(survived);
         var kmh = Math.round(Math.abs(car.speed) * 0.55);
         speedValEl.textContent = kmh + " km/h";
         speedFillEl.style.width =
             (Math.min(1, Math.abs(car.speed) / MAX_SPEED) * 100).toFixed(0) + "%";
+
+        // The colour the host handed you. Only meaningful in a room -
+        // outside one there is no roster and the chip stays hidden.
+        if (myColorEl) {
+            if (multiplayer && mp.code && mp.color) {
+                myColorEl.classList.add("on");
+                myColorSwEl.style.background = mp.color;
+                myColorTxEl.textContent = mp.color.toUpperCase();
+            } else {
+                myColorEl.classList.remove("on");
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // Spectator overview - the whole city on one screen
+    // ---------------------------------------------------------------
+    // The static world is baked into an offscreen bitmap once (and
+    // again whenever a crater is punched out of a building). At this
+    // zoom the camera can see every one of the ~16,000 buildings at
+    // once, so re-drawing them each frame would cost far more than
+    // blitting a single image.
+    var OV_PX = 1024;
+    var ovCanvas = null;
+    var ovCtx = null;
+    var ovDirty = true;
+    var ovBuiltAt = 0;
+    var ovHits = [];              // click targets: screen pos per player
+    var lastCamX = 0, lastCamY = 0;   // last playfield camera, for clicks
+
+    function markOverviewDirty() { ovDirty = true; }
+
+    function ensureOverviewMap() {
+        if (!ovCanvas) {
+            ovCanvas = document.createElement("canvas");
+            ovCanvas.width = OV_PX;
+            ovCanvas.height = OV_PX;
+            ovCtx = ovCanvas.getContext("2d");
+            ovDirty = true;
+        }
+        if (!ovDirty) return;
+        var now = Date.now();
+        // Craters can be carved several times a second; bake at most
+        // every 1.2s so a busy chase never stalls on a rebuild.
+        if (ovBuiltAt && now - ovBuiltAt < 1200) return;
+        buildOverviewMap(now);
+    }
+
+    function buildOverviewMap(now) {
+        // The world renderer addresses a plain `ctx` and culls against
+        // the globals `width`/`height`, so baking simply points both at
+        // the offscreen buffer for the duration of one full-city pass
+        // and puts them back afterwards.
+        var keepCtx = ctx, keepW = width, keepH = height;
+        var s = OV_PX / MAP_SIZE;
+        ctx = ovCtx;
+        width = MAP_SIZE;         // world px this camera can see
+        height = MAP_SIZE;
+        try {
+            ovCtx.setTransform(1, 0, 0, 1, 0, 0);
+            ovCtx.clearRect(0, 0, OV_PX, OV_PX);
+            ovCtx.setTransform(s, 0, 0, s, 0, 0);
+            ovCtx.fillStyle = textures.grass || GRASS_COLOR;
+            ovCtx.fillRect(0, 0, MAP_SIZE, MAP_SIZE);
+            drawRoads(0, 0);
+            eachVisibleBuilding(0, 0, drawBuilding);
+        } catch (e) {
+            // an overview is never worth taking the game down for
+        }
+        ctx = keepCtx;
+        width = keepW;
+        height = keepH;
+        ovDirty = false;
+        ovBuiltAt = now || Date.now();
+    }
+
+    function overviewLayout() {
+        var s = Math.min(width / MAP_SIZE, height / MAP_SIZE);
+        var dw = MAP_SIZE * s;
+        return { s: s, dw: dw,
+                 ox: Math.round((width - dw) / 2),
+                 oy: Math.round((height - dw) / 2) };
+    }
+
+    function drawOverviewDot(x, y, color, name, you) {
+        ctx.beginPath();
+        ctx.arc(x, y, you ? 7 : 6, 0, Math.PI * 2);
+        ctx.fillStyle = color || "#ffffff";
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = you ? "#ffffff" : "rgba(0, 0, 0, 0.8)";
+        ctx.stroke();
+
+        var label = String(name || "").toUpperCase();
+        if (!label) return;
+        ctx.font = "700 11px system-ui, -apple-system, 'Segoe UI', sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "alphabetic";
+        var tw = ctx.measureText(label).width;
+        ctx.fillStyle = "rgba(0, 0, 0, 0.72)";
+        rr(x - tw / 2 - 5, y + 9, tw + 10, 15, 4);
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(label, x, y + 20);
+    }
+
+    function drawOverview() {
+        var L = overviewLayout();
+
+        ctx.fillStyle = "#05070d";
+        ctx.fillRect(0, 0, width, height);
+
+        ensureOverviewMap();
+
+        // Framed tactical-map panel, so the letterboxing left by the
+        // square map reads as deliberate chrome rather than dead space.
+        ctx.fillStyle = "#0a1018";
+        ctx.fillRect(L.ox - 8, L.oy - 8, L.dw + 16, L.dw + 16);
+        if (ovCanvas) {
+            ctx.imageSmoothingEnabled = true;
+            ctx.drawImage(ovCanvas, L.ox, L.oy, L.dw, L.dw);
+        }
+        ctx.strokeStyle = "rgba(96, 165, 250, 0.45)";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(L.ox - 8, L.oy - 8, L.dw + 16, L.dw + 16);
+
+        function sx(x) { return L.ox + x * L.s; }
+        function sy(y) { return L.oy + y * L.s; }
+
+        // Money bags: only 80 of them and they change as they are
+        // collected, so drawing them live beats rebaking the bitmap.
+        ctx.fillStyle = "#ffd54f";
+        for (var i = 0; i < bags.length; i++) {
+            ctx.fillRect(sx(bags[i].x) - 1.5, sy(bags[i].y) - 1.5, 3, 3);
+        }
+
+        // Every cruiser on the map, yours and theirs alike - seeing
+        // them all at once is the entire point of this view.
+        var blink = Math.floor(clock * 7) % 2 === 0;
+        var cn = 0;
+        function dotCop(c) {
+            var x = sx(c.x), y = sy(c.y);
+            if (x < -6 || x > width + 6 || y < -6 || y > height + 6) return;
+            ctx.beginPath();
+            ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+            ctx.fillStyle = ((cn % 2 === 0) === blink) ? "#ff4d5e" : "#4d9bff";
+            ctx.fill();
+            cn++;
+        }
+        for (var ci = 0; ci < cops.length; ci++) dotCop(cops[ci]);
+        for (var id in remoteCars) {
+            var rc = remoteCars[id];
+            for (var k = 0; k < rc.cops.length; k++) dotCop(rc.cops[k]);
+        }
+
+        // Players, drawn in the colour the host gave them. These dots
+        // are also the click targets: hit one to zoom in on it.
+        ovHits = [];
+        drawOverviewDot(sx(car.x), sy(car.y), mp.color || "#f4f6f8", "YOU", true);
+        for (var id2 in remoteCars) {
+            var r = remoteCars[id2];
+            if (r.spec) continue;
+            var px = sx(r.x), py = sy(r.y);
+            ovHits.push({ id: id2, x: px, y: py });
+            drawOverviewDot(px, py, r.color, r.name, false);
+        }
+    }
+
+    // Entry point: the whole-map overview while spectating with nothing
+    // selected, the normal follow camera otherwise.
+    function draw() {
+        // The backing store is in device pixels; draw in CSS pixels so
+        // the camera and every cull test match what is actually visible
+        // (without this, hi-DPI screens showed extra world that the
+        // culling never visited - things vanished along the right and
+        // bottom edges while still on screen).
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        var focus = mp.spectating ? mpTarget() : null;
+        if (mp.spectating && !focus) drawOverview();
+        else drawPlayfield();
+        updateHud();
     }
 
     // ---------------------------------------------------------------
@@ -2118,7 +2484,6 @@
     var menuStatusEl = document.getElementById("menuStatus");
     var usernameEl = document.getElementById("usernameInput");
     var roomEl = document.getElementById("roomInput");
-    var nightTintEl = document.getElementById("nightTint");
 
     // Build the title out of individually clickable letters,
     // grouped into words so it never wraps mid-word.
@@ -2269,29 +2634,21 @@
         });
     }
 
-    // Day / night
+    // Day / night (rendered by drawNight() straight onto the canvas)
     var nightOn = false;
     try { nightOn = localStorage.getItem("sgr_night") === "1"; } catch (err) {}
-    function applyNight() {
-        if (nightOn) nightTintEl.classList.add("on");
-        else nightTintEl.classList.remove("on");
-    }
-    applyNight();
 
     function toggleNight(statusTo) {
         nightOn = !nightOn;
         try { localStorage.setItem("sgr_night", nightOn ? "1" : "0"); } catch (err) {}
-        applyNight();
         if (statusTo) menuStatus(nightOn ? "NIGHT" : "DAY");
     }
 
     document.getElementById("btnNight").addEventListener("click", function () {
         toggleNight(true);
     });
-    document.getElementById("btnNightRoom").addEventListener("click", function () {
-        toggleNight(true);
-        renderRoom();
-    });
+    // (btnNightRoom lives with the multiplayer buttons below: it is
+    //  host-only and has to broadcast the new state to the room)
 
     // ---- room lobby (local shell for now; PeerJS wiring comes next) ----
     var roomCode = "";
@@ -2311,67 +2668,41 @@
         var html = "";
         for (var i = 0; i < roomPlayers.length; i++) {
             var p = roomPlayers[i];
-            var cls = "playerRow" + (p.name === usernameEl.value.trim() ? " me" : "");
+            // "me" is matched by peer id - two players can share a name
+            var cls = "playerRow" + (p.id === mp.myId ? " me" : "");
             html += '<div class="' + cls + '">';
-            html += '<span class="pName">' + p.name + "</span>";
+            html += '<span class="pColor" style="background:' +
+                    safeColor(p.color) + '"></span>';
+            html += '<span class="pName">' + escapeHtml(p.name) + "</span>";
             if (p.host) html += '<span class="pTag">HOST</span>';
             else if (p.role === "spectator") html += '<span class="pTag spec">SPEC</span>';
             // Only the host can kick - and never themselves
-            if (roomPlayers[0] && roomPlayers[0].host &&
-                p.name !== roomPlayers[0].name) {
-                html += '<button class="kickBtn" data-name="' + p.name + '">KICK</button>';
+            if (mp.isHost && p.id !== mp.myId) {
+                html += '<button class="kickBtn" data-id="' + p.id + '">KICK</button>';
             }
             html += "</div>";
         }
         list.innerHTML = html;
 
-        // Host sees the day/night control
-        var hostRow = document.getElementById("hostRow");
-        var isHost = roomPlayers.length > 0 && roomPlayers[0].host;
-        document.getElementById("btnNightRoom").style.display =
-            isHost ? "" : "none";
+        // Host-only controls stay hidden for everyone else
+        var hostOnly = mp.isHost ? "" : "none";
+        document.getElementById("btnMpStart").style.display = hostOnly;
+        document.getElementById("btnNightRoom").style.display = hostOnly;
     }
 
     document.getElementById("playerList").addEventListener("click", function (e) {
         if (!e.target.classList || !e.target.classList.contains("kickBtn")) return;
-        var name = e.target.getAttribute("data-name");
-        for (var i = 0; i < roomPlayers.length; i++) {
-            if (roomPlayers[i].name === name) {
-                roomPlayers.splice(i, 1);
-                break;
-            }
-        }
-        renderRoom();
-        menuStatus("KICKED " + name);
+        if (!mp.isHost) return;
+        var id = e.target.getAttribute("data-id");
+        var p = playerById(id);
+        if (!p) return;
+        mpSendTo(mp.hostConns[id], { type: "kick" });
+        hostDrop(id);
+        menuStatus("KICKED " + p.name);
     });
 
-    // CREATE ROOM -> you are the host, lobby shows you + the code
-    document.getElementById("btnHost").addEventListener("click", function () {
-        var name = requireName();
-        if (!name) return;
-        roomCode = makeRoomCode();
-        roomPlayers = [{ name: name, role: selectedRole, host: true }];
-        document.getElementById("roomCodeBig").textContent = roomCode;
-        showScreen("screenRoom");
-        renderRoom();
-        menuStatus("ROOM CREATED - SHARE THE CODE");
-    });
-
-    // JOIN -> needs a code (networking lands in the next step)
-    document.getElementById("btnJoin").addEventListener("click", function () {
-        var name = requireName();
-        if (!name) return;
-        var code = roomEl.value.trim().toUpperCase();
-        if (!code) { menuStatus("ENTER A ROOM CODE", true); return; }
-        menuStatus("MULTIPLAYER COMING SOON");
-    });
-
-    // LEAVE -> back to the multiplayer screen
-    document.getElementById("btnLeaveRoom").addEventListener("click", function () {
-        roomPlayers = [];
-        roomCode = "";
-        showScreen("screenMulti");
-    });
+    // CREATE ROOM / JOIN / LEAVE handlers live with the multiplayer
+    // module below, so they can only ever be registered once.
 
     // Click the room code to copy it
     document.getElementById("roomCodeBig").addEventListener("click", function () {
@@ -2386,6 +2717,1148 @@
     // (input guard lives in the keydown handler above: while the menu is
     //  open or a menu input has focus, game keys are ignored entirely)
 
+    // ===============================================================
+    // MULTIPLAYER  (PeerJS, star topology)
+    // ---------------------------------------------------------------
+    // The host is the hub: every joiner connects to it and the host
+    // relays onward, so no peer ever needs anyone else's address.
+    // Each peer simulates its own car and broadcasts where it is; the
+    // host owns the roster, the world seed, night and kicking.
+    //
+    // Everyone has to see the same city, and the city is generated from
+    // SEED, so the seed travels with the room and rebuildWorld() re-rolls
+    // the map the moment you join (buildings regenerate from the seed on
+    // every call, so only the cached road flags need recomputing).
+    // ===============================================================
+    var mp = {
+        peer: null,
+        conn: null,                       // joiner -> host
+        hostConns: Object.create(null),   // host   -> each joiner
+        isHost: false,
+        started: false,
+        code: "",
+        myId: null,
+        myRole: "player",
+        spectating: false,
+        bustedRun: false,     // your run ended in a bust (vs. a voluntary
+                              // switch to spectator) - decides whether
+                              // going back to the car starts a fresh run
+        borrowed: 0,          // foreign cops currently in YOUR chase
+        nextHandoffAt: 0,     // rate limit for handing cruisers away
+        zoomId: null,          // player the camera is locked onto, or
+                               // null while the whole map is showing
+        color: "",             // hex the host assigned to YOU
+        frozenUntil: 0,
+        sendAt: 0,
+        targetIdx: 0,
+        toastTimer: null
+    };
+    var remoteCars = Object.create(null);   // peerId -> world state
+    var MP_COLORS = ["#ffd166", "#06d6a0", "#ef476f", "#4cc9f0",
+                     "#f4a261", "#b388ff", "#ff8fab", "#90e000"];
+
+    function hslToHex(h, s, l) {
+        s /= 100; l /= 100;
+        var a = s * Math.min(l, 1 - l);
+        var f = function (n) {
+            var k = (n + h / 30) % 12;
+            var v = l - a * Math.max(-1, Math.min(k - 3, Math.min(9 - k, 1)));
+            var hex = Math.round(255 * v).toString(16);
+            return hex.length < 2 ? "0" + hex : hex;
+        };
+        return "#" + f(0) + f(8) + f(4);
+    }
+
+    // A genuinely random hex per player, picked vivid enough to still
+    // read as a car body at full zoom. The host hands one out with the
+    // roster and it stays with that player for the whole room.
+    function randomHexColor(taken) {
+        taken = taken || [];
+        for (var i = 0; i < 60; i++) {
+            var hex = hslToHex(Math.floor(Math.random() * 360),
+                               70 + Math.floor(Math.random() * 25),
+                               52 + Math.floor(Math.random() * 12));
+            if (taken.indexOf(hex) < 0) return hex;
+        }
+        return MP_COLORS[Math.floor(Math.random() * MP_COLORS.length)];
+    }
+
+    function takenColors() {
+        var out = [];
+        for (var i = 0; i < roomPlayers.length; i++) {
+            if (roomPlayers[i].color) out.push(roomPlayers[i].color);
+        }
+        return out;
+    }
+    var TROLL_ACTIONS = ["spin", "slingshot", "cops", "freeze"];
+    var MP_SEND_MS = 60;                    // ~16 Hz is plenty at these speeds
+    var MP_MAX_COPS = 12;                   // hard cap on cops echoed per player
+    var MP_GRAB_RANGE = 2600;               // px - within about a screen: the cop
+                                            // notices the OTHER player first
+    var MP_MAX_BORROWED = 3;                // max foreign cops you may hold at once
+    var MP_HANDOFF_MS = 500;                // min gap between handing one off
+
+    // ---- shared world -------------------------------------------------
+    function rebuildWorld(seed) {
+        SEED = seed | 0;
+        window.game.seed = SEED;
+        fullRowFlag = buildFullLines(777);
+        fullColFlag = buildFullLines(888);
+        policeCells = null;                 // rebuilt on next spawnCop()
+        for (var k in holes) delete holes[k];   // craters key off building origins
+        refillBags();
+        markOverviewDirty();                // new seed = new city
+    }
+
+    // ---- plumbing -----------------------------------------------------
+    function mpSendTo(conn, msg) {
+        if (!conn || !conn.open) return;
+        try { conn.send(msg); } catch (e) {}
+    }
+
+    function mpBroadcast(msg, exceptId) {
+        if (!mp.isHost) return;
+        for (var id in mp.hostConns) {
+            if (id === exceptId) continue;
+            mpSendTo(mp.hostConns[id], msg);
+        }
+    }
+
+    function playerById(id) {
+        for (var i = 0; i < roomPlayers.length; i++) {
+            if (roomPlayers[i].id === id) return roomPlayers[i];
+        }
+        return null;
+    }
+
+    function syncRemoteMeta() {
+        for (var id in remoteCars) {
+            if (!playerById(id)) { delete remoteCars[id]; continue; }
+        }
+        for (var id2 in remoteCars) {
+            var p = playerById(id2);
+            remoteCars[id2].name = p.name;
+            remoteCars[id2].role = p.role;
+            // The roster is the single source of truth for colour: it
+            // is what the host assigned, so every screen agrees.
+            if (p.color) remoteCars[id2].color = p.color;
+        }
+        // Your own colour, cached so drawCar() and the HUD never have
+        // to walk the roster every frame.
+        var me = playerById(mp.myId);
+        mp.color = me && me.color ? me.color : "";
+        // Watching somebody who just left the room -> back to the map
+        if (mp.zoomId && !remoteCars[mp.zoomId]) unzoom(false);
+    }
+
+    function ensureRemote(id) {
+        var r = remoteCars[id];
+        if (r) return r;
+        var p = playerById(id);
+        var n = 0;
+        for (var k in remoteCars) n++;
+        r = remoteCars[id] = {
+            id: id,
+            name: p ? p.name : "...",
+            role: p ? p.role : "player",
+            color: (p && p.color) || MP_COLORS[n % MP_COLORS.length],
+            x: SPAWN_NODE * CELL, y: SPAWN_NODE * CELL, angle: 0,
+            tx: SPAWN_NODE * CELL, ty: SPAWN_NODE * CELL, ta: 0,
+            speed: 0, score: 0, spec: false, seen: Date.now(), stale: false,
+            borrowed: 0,               // foreign cops they are holding
+            cops: []                        // that player's chase, as ghosts
+        };
+        return r;
+    }
+
+    function applyRemote(d) {
+        if (!d.id || d.id === mp.myId) return;
+        var r = ensureRemote(d.id);
+        r.tx = d.x; r.ty = d.y; r.ta = d.angle;
+        r.speed = d.speed || 0;
+        r.score = d.score | 0;
+        r.spec = !!d.spec;
+        r.borrowed = d.borrowed | 0;   // how many foreign cops they hold
+        // They got busted while you were watching them: fall back to
+        // the map rather than staring at a parked car.
+        if (r.spec && r.id === mp.zoomId) unzoom(false);
+        // The other player's cops, sent as [x, y, angle] triples. We only
+        // ever draw these - each peer simulates its own chase - so they
+        // are pure ghosts: no AI, no collision, nothing to keep in sync
+        // beyond where they are right now.
+        var list = d.cops || [];
+        var n = list.length > MP_MAX_COPS ? MP_MAX_COPS : list.length;
+        // Reuse the existing cop objects instead of allocating fresh ones
+        // every packet -16 packets/second of garbage adds up fast.
+        while (r.cops.length > n) r.cops.pop();
+        for (var i = 0; i < n; i++) {
+            var src = list[i];
+            var rc = r.cops[i];
+            if (!rc) {
+                rc = r.cops[i] = { x: src[0], y: src[1], angle: src[2],
+                                   tx: src[0], ty: src[1], ta: src[2] };
+            } else {
+                rc.tx = src[0]; rc.ty = src[1]; rc.ta = src[2];
+            }
+        }
+        r.seen = Date.now();
+        r.stale = false;
+    }
+
+    // Ease each remote toward its last known pose. Deltas are taken the
+    // short way round, because the map wraps at both edges.
+    function tickRemotes(dt) {
+        var now = Date.now();
+        var k = Math.min(1, dt * 14);
+        for (var id in remoteCars) {
+            var r = remoteCars[id];
+            var dx = r.tx - r.x;
+            if (dx > MAP_SIZE / 2) dx -= MAP_SIZE; else if (dx < -MAP_SIZE / 2) dx += MAP_SIZE;
+            var dy = r.ty - r.y;
+            if (dy > MAP_SIZE / 2) dy -= MAP_SIZE; else if (dy < -MAP_SIZE / 2) dy += MAP_SIZE;
+            r.x += dx * k;
+            r.y += dy * k;
+            r.x = ((r.x % MAP_SIZE) + MAP_SIZE) % MAP_SIZE;
+            r.y = ((r.y % MAP_SIZE) + MAP_SIZE) % MAP_SIZE;
+            var da = r.ta - r.angle;
+            while (da > Math.PI) da -= Math.PI * 2;
+            while (da < -Math.PI) da += Math.PI * 2;
+            r.angle += da * k;
+            r.stale = (now - r.seen) > 4000;
+
+            // Their cruisers ease along too, or they'd snap between
+            // packets and look nothing like a real chase.
+            for (var i = 0; i < r.cops.length; i++) {
+                var c = r.cops[i];
+                var cdx = c.tx - c.x;
+                if (cdx > MAP_SIZE / 2) cdx -= MAP_SIZE; else if (cdx < -MAP_SIZE / 2) cdx += MAP_SIZE;
+                var cdy = c.ty - c.y;
+                if (cdy > MAP_SIZE / 2) cdy -= MAP_SIZE; else if (cdy < -MAP_SIZE / 2) cdy += MAP_SIZE;
+                c.x += cdx * k;
+                c.y += cdy * k;
+                c.x = ((c.x % MAP_SIZE) + MAP_SIZE) % MAP_SIZE;
+                c.y = ((c.y % MAP_SIZE) + MAP_SIZE) % MAP_SIZE;
+                var cda = c.ta - c.angle;
+                while (cda > Math.PI) cda -= Math.PI * 2;
+                while (cda < -Math.PI) cda += Math.PI * 2;
+                c.angle += cda * k;
+            }
+        }
+    }
+
+    // ---- rendering other players --------------------------------------
+    function drawRemoteCar(r, px, py) {
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(r.angle);
+        ctx.fillStyle = "rgba(0, 0, 0, 0.22)";
+        rr(-20, -9, 42, 24, 7); ctx.fill();
+        drawVehicleShell(r.color, "#2b3a4a");
+        ctx.restore();
+
+        // name plate: world aligned, never rotated with the car
+        ctx.save();
+        ctx.font = "700 12px system-ui, -apple-system, 'Segoe UI', sans-serif";
+        ctx.textAlign = "center";
+        var label = r.name + (r.stale ? "  (lost)" : "");
+        var tw = ctx.measureText(label).width;
+        ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
+        rr(px - tw / 2 - 7, py - 42, tw + 14, 18, 5); ctx.fill();
+        ctx.fillStyle = r.stale ? "#9aa4b8" : "#ffffff";
+        ctx.fillText(label, px, py - 29);
+        ctx.restore();
+    }
+
+    function drawRemotes(camX, camY) {
+        for (var id in remoteCars) {
+            var r = remoteCars[id];
+            if (r.id === mp.myId) continue;
+            if (!r.spec) {
+                for (var ox = -1; ox <= 1; ox++) {
+                    for (var oy = -1; oy <= 1; oy++) {
+                        var px = r.x + ox * MAP_SIZE;
+                        var py = r.y + oy * MAP_SIZE;
+                        if (px < camX - 60 || px > camX + width + 60 ||
+                            py < camY - 60 || py > camY + height + 60) continue;
+                        drawRemoteCar(r, px, py);
+                    }
+                }
+            }
+
+            // Their cruisers, chasing their car. Same wrap copies, and
+            // the same view test: a chase happening three blocks away is
+            // never touched, so an idle screen costs one bounds check
+            // per cop rather than a draw.
+            for (var i = 0; i < r.cops.length; i++) {
+                var c = r.cops[i];
+                for (var cx1 = -1; cx1 <= 1; cx1++) {
+                    for (var cy1 = -1; cy1 <= 1; cy1++) {
+                        var cx = c.x + cx1 * MAP_SIZE;
+                        var cy = c.y + cy1 * MAP_SIZE;
+                        if (cx < camX - 60 || cx > camX + width + 60 ||
+                            cy < camY - 60 || cy > camY + height + 60) continue;
+                        drawCop(c, cx, cy);
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- spectator -----------------------------------------------------
+    var specHudEl = document.getElementById("specHud");
+    var specTitleEl = document.getElementById("specTitle");
+    var specWhoEl = document.getElementById("specWho");
+
+    function showSpecHud(title, who) {
+        specTitleEl.textContent = title;
+        specWhoEl.textContent = who || "";
+        specHudEl.classList.remove("hidden");
+    }
+    function hideSpecHud() { specHudEl.classList.add("hidden"); }
+
+    function setSpecWho(text) {
+        if (specWhoEl) specWhoEl.textContent = text || "";
+    }
+
+    var btnFullMapEl = document.getElementById("btnFullMap");
+
+    function updateSpecButtons() {
+        if (!btnFullMapEl) return;
+        if (mp.spectating && mp.zoomId) btnFullMapEl.classList.remove("hidden");
+        else btnFullMapEl.classList.add("hidden");
+    }
+
+    function becomeSpectator(title) {
+        mp.spectating = true;
+        mp.zoomId = null;              // start out looking at the map
+        bust = 0;
+        bustFillEl.style.width = "0%";
+        document.documentElement.style.setProperty("--bust", "0");
+        bustEl.style.display = "none";
+        car.speed = 0;
+        showSpecHud(title || "SPECTATING",
+                    "WHOLE MAP \u2022 CLICK A PLAYER TO ZOOM");
+        updateSpecButtons();
+        // Open dev menu: the troll actions unlock the moment you land
+        // here, whether you were busted or pressed the switch yourself.
+        refreshTrollTarget();
+    }
+
+    function mpTargets() {
+        var out = [];
+        for (var id in remoteCars) {
+            var r = remoteCars[id];
+            if (r.id === mp.myId || r.spec) continue;
+            out.push(r);
+        }
+        return out;
+    }
+
+    // Who the camera is locked onto, or null for the whole-map view.
+    // Self-healing: if the player we were watching left the room or got
+    // busted, drop back to the map instead of freezing on a dead record.
+    function mpTarget() {
+        if (!mp.zoomId) return null;
+        var z = remoteCars[mp.zoomId];
+        if (!z || z.spec) { unzoom(false); return null; }
+        return z;
+    }
+
+    function unzoom(sayIt) {
+        if (!mp.zoomId) return;
+        mp.zoomId = null;
+        updateSpecButtons();
+        refreshTrollTarget();
+        setSpecWho("WHOLE MAP \u2022 CLICK A PLAYER TO ZOOM");
+        if (sayIt) mpToast("WHOLE MAP");
+    }
+
+    function zoomTo(id, sayIt) {
+        if (!id) { unzoom(sayIt); return; }
+        var r = remoteCars[id];
+        if (!r || r.spec) return;
+        mp.zoomId = id;
+        var t = mpTargets();
+        for (var i = 0; i < t.length; i++) {
+            if (t[i].id === id) { mp.targetIdx = i; break; }
+        }
+        updateSpecButtons();
+        refreshTrollTarget();
+        setSpecWho("WATCHING " + String(r.name || "?").toUpperCase() +
+                   " \u2022 CLICK GROUND TO UN-ZOOM");
+        if (sayIt) mpToast("WATCHING " + String(r.name || "?").toUpperCase());
+    }
+
+    // World -> screen offset for the follow camera: the copy of the
+    // object nearest the viewport, because the map wraps at both edges.
+    function wrapDelta(d) {
+        d = ((d % MAP_SIZE) + MAP_SIZE) % MAP_SIZE;
+        if (d > MAP_SIZE / 2) d -= MAP_SIZE;
+        return d;
+    }
+
+    // Clicking the map while spectating. On the whole-map view a
+    // player's dot locks the camera onto them; while locked, another
+    // car switches the lock and plain ground takes you back to the map.
+    canvas.addEventListener("click", function (e) {
+        if (!multiplayer || !mp.spectating || menuOpen) return;
+        var rect = canvas.getBoundingClientRect();
+        var mx = e.clientX - rect.left;
+        var my = e.clientY - rect.top;
+
+        if (!mp.zoomId) {
+            var best = null, bestD = 20 * 20;
+            for (var i = 0; i < ovHits.length; i++) {
+                var dx = mx - ovHits[i].x, dy = my - ovHits[i].y;
+                var d = dx * dx + dy * dy;
+                if (d < bestD) { bestD = d; best = ovHits[i]; }
+            }
+            if (best) zoomTo(best.id, true);
+            return;
+        }
+
+        var target = null, td = 34 * 34;
+        for (var id in remoteCars) {
+            var r = remoteCars[id];
+            if (r.spec) continue;
+            var px = wrapDelta(r.x - lastCamX);
+            var py = wrapDelta(r.y - lastCamY);
+            var dd = (mx - px) * (mx - px) + (my - py) * (my - py);
+            if (dd < td) { td = dd; target = r; }
+        }
+        if (target) zoomTo(target.id, true);
+        else unzoom(true);
+    });
+
+    // ---- toast + troll menu -------------------------------------------
+    var toastEl = document.getElementById("mpToast");
+    function mpToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.remove("hidden");
+        if (mp.toastTimer) clearTimeout(mp.toastTimer);
+        mp.toastTimer = setTimeout(function () {
+            toastEl.classList.add("hidden");
+            mp.toastTimer = null;
+        }, 1800);
+    }
+
+    var trollMenuEl = document.getElementById("trollMenu");
+    var trollListEl = document.getElementById("trollList");
+    var trollTitleEl = document.getElementById("trollTitle");
+    var btnSpectateEl = document.getElementById("btnSpectate");
+
+    // Colours arrive over the wire, so only ever trust one that is
+    // shaped like a hex code before letting it near a style attribute.
+    function safeColor(c) {
+        return (typeof c === "string" && /^#[0-9a-fA-F]{3,8}$/.test(c))
+             ? c : "#66718a";
+    }
+
+    function escapeHtml(s) {
+        return String(s).replace(/[&<>"']/g, function (c) {
+            return { "&": "&amp;", "<": "&lt;", ">": "&gt;",
+                     '"': "&quot;", "'": "&#39;" }[c];
+        });
+    }
+
+    // Unlocked by the cheat code (krimik2015) while a room is open
+    function trollAvailable() { return multiplayer && !!mp.code && devEnabled(); }
+
+    // Zoomed in on somebody -> that is exactly who you are about to
+    // troll. With the whole map showing, list everybody else instead.
+    function trollTargets() {
+        var zoomed = mp.zoomId ? playerById(mp.zoomId) : null;
+        if (zoomed && zoomed.id !== mp.myId) {
+            return { list: [zoomed], one: zoomed };
+        }
+        var out = [];
+        for (var i = 0; i < roomPlayers.length; i++) {
+            if (roomPlayers[i].id !== mp.myId) out.push(roomPlayers[i]);
+        }
+        return { list: out, one: null };
+    }
+
+    function renderTrollList() {
+        var T = trollTargets();
+        var rows = T.list;
+        // Dev actions only fire from the spectator view: while you are
+        // driving the buttons render but stay dead, with the switch
+        // button underneath.
+        var armed = !!mp.spectating;
+        if (trollTitleEl) {
+            trollTitleEl.textContent = T.one
+                ? "TROLL \u2192 " + String(T.one.name || "?").toUpperCase()
+                : "TROLL MENU";
+        }
+        var html = "";
+        for (var i = 0; i < rows.length; i++) {
+            var p = rows[i];
+            html += '<div class="trollRow"><span class="trollName">' +
+                    '<i class="trollDot" style="background:' +
+                    safeColor(p.color) + '"></i>' +
+                    escapeHtml(p.name) +
+                    (T.one ? "  (ZOOMED)" : "") + "</span>";
+            for (var a = 0; a < TROLL_ACTIONS.length; a++) {
+                html += '<button class="trollBtn" data-to="' + p.id +
+                        '" data-act="' + TROLL_ACTIONS[a] + '"' +
+                        (armed ? "" : " disabled") + ">" +
+                        TROLL_ACTIONS[a].toUpperCase() + "</button>";
+            }
+            html += "</div>";
+        }
+        if (!rows.length) {
+            html = '<div class="trollRow"><span class="trollName">' +
+                   "NOBODY ELSE IN THE ROOM</span></div>";
+        }
+        if (!armed) {
+            html += '<div class="trollRow"><span class="trollName trollLock">' +
+                    "SPECTATE TO UNLOCK TROLL ACTIONS</span></div>";
+        }
+        trollListEl.innerHTML = html;
+        if (btnSpectateEl) {
+            if (armed) btnSpectateEl.classList.add("hidden");
+            else btnSpectateEl.classList.remove("hidden");
+        }
+    }
+
+    // The zoom target can change while the menu is open - TAB, a click
+    // on the map, or the player getting busted - so keep it in step.
+    function refreshTrollTarget() {
+        if (trollMenuEl && !trollMenuEl.classList.contains("hidden")) {
+            renderTrollList();
+        }
+    }
+
+    function toggleTrollMenu(force) {
+        var show = force === undefined
+                 ? trollMenuEl.classList.contains("hidden")
+                 : !!force;
+        if (show) {
+            if (!trollAvailable()) return;
+            renderTrollList();
+            trollMenuEl.classList.remove("hidden");
+        } else {
+            trollMenuEl.classList.add("hidden");
+        }
+    }
+
+    function sendTroll(to, action) {
+        // Dead until you are in the spectator view (the buttons are
+        // disabled too - this is the backstop).
+        if (!mp.spectating) return;
+        var who = playerById(to);
+        if (mp.isHost) mpSendTo(mp.hostConns[to], { type: "troll", action: action, from: mp.myId });
+        else mpSendTo(mp.conn, { type: "troll", to: to, action: action, from: mp.myId });
+        mpToast("TROLLED " + (who ? who.name.toUpperCase() : "?"));
+    }
+
+    function applyTroll(d) {
+        var a = d.action;
+        if (a === "spin") {
+            car.angle += Math.PI * 6;
+            car.speed = Math.max(car.speed, 380);
+            mpToast("SOMEONE SPUN YOU!");
+        } else if (a === "slingshot") {
+            car.speed = MAX_SPEED;
+            mpToast("SLINGSHOT!");
+        } else if (a === "cops") {
+            for (var i = 0; i < 3; i++) spawnCop();
+            mpToast("COPS CALLED ON YOU!");
+        } else if (a === "freeze") {
+            mp.frozenUntil = Date.now() + 3000;
+            mpToast("FROZEN FOR 3 SECONDS!");
+        }
+    }
+
+    // ---- cop handoff ---------------------------------------------------
+    // Every peer owns its own chase. When one of YOUR cruisers ends up
+    // closer to another player than to you (and within about a screen
+    // of them), it notices THEM first: the giver splices the cop out of
+    // its chase and ships a copGiven message; the receiver drops the
+    // same cruiser into its own chase as a borrowed cop. Decisions are
+    // made GIVER-SIDE only - one decision-maker per cop, so two players
+    // can never both claim the same one. The receiver's borrowed count
+    // rides along in the state packet, so the giver knows when they are
+    // already full (plus a receiver-side backstop for the rare race).
+
+    function mpHandoffCops() {
+        if (mp.spectating) return;              // spectators own no chase
+        if (Date.now() < mp.nextHandoffAt) return;
+        if (!cops.length) return;
+        for (var i = 0; i < cops.length; i++) {
+            var c = cops[i];
+            var mdx = wrapPos(car.x - c.x), mdy = wrapPos(car.y - c.y);
+            var myD = Math.sqrt(mdx * mdx + mdy * mdy);
+            if (myD > MP_GRAB_RANGE) continue;   // miles from everyone: leave it
+            var bestId = null, bestD = myD;
+            for (var id in remoteCars) {
+                var r = remoteCars[id];
+                if (r.spec || r.stale) continue; // nobody driving over there
+                if ((r.borrowed | 0) >= MP_MAX_BORROWED) continue;
+                var dx = wrapPos(r.x - c.x), dy = wrapPos(r.y - c.y);
+                var d = Math.sqrt(dx * dx + dy * dy);
+                if (d < bestD && d <= MP_GRAB_RANGE) { bestD = d; bestId = id; }
+            }
+            if (bestId) { mpHandoffCop(i, bestId); return; }  // one per tick
+        }
+    }
+
+    function mpHandoffCop(i, toId) {
+        var c = cops[i];
+        var msg = { type: "copGiven", to: toId, from: mp.myId,
+                    x: Math.round(c.x), y: Math.round(c.y),
+                    angle: Math.round(c.angle * 100) / 100 };
+        // Only splice once we KNOW the message has a way out.
+        if (mp.isHost) {
+            var t = mp.hostConns[toId];
+            if (!t || !t.open) return;
+            mpSendTo(t, msg);
+        } else {
+            if (!mp.conn || !mp.conn.open) return;   // the host relays it on
+            mpSendTo(mp.conn, msg);
+        }
+        cops.splice(i, 1);                  // it left with them
+        if (c.borrowed) mp.borrowed = Math.max(0, mp.borrowed - 1);
+        mp.nextHandoffAt = Date.now() + MP_HANDOFF_MS;
+        mpToast("CRUISER HANDED OFF");
+    }
+
+    function applyCopGiven(d) {
+        if (!multiplayer || !mp.code) return;
+        if (d.to !== mp.myId || d.from === mp.myId) return;
+        if (mp.spectating) return;                   // no chase to feed
+        if (mp.borrowed >= MP_MAX_BORROWED) {        // backstop: the giver may
+            mpToast("ALREADY HOLDING " + MP_MAX_BORROWED + " BORROWED");
+            return;                                  // have read a stale count
+        }
+        var i = spawnCopAt(d.x, d.y, d.angle);
+        if (i < 0) return;                           // dead-end spot: skip
+        cops[i].borrowed = true;
+        mp.borrowed++;
+        var p = playerById(d.from);
+        mpToast("TOOK " + (p ? p.name.toUpperCase() + "'S" : "A") + " CRUISER!");
+    }
+
+    // ---- host side -----------------------------------------------------
+    function hostDrop(id) {
+        var c = mp.hostConns[id];
+        if (c) { try { c.close(); } catch (e) {} delete mp.hostConns[id]; }
+        delete remoteCars[id];
+        roomPlayers = roomPlayers.filter(function (p) { return p.id !== id; });
+        mpBroadcast({ type: "players", players: roomPlayers });
+        renderRoom();
+    }
+
+    function hostOnData(conn, d) {
+        if (!d || typeof d !== "object") return;
+
+        if (d.type === "hello") {
+            var entry = {
+                id: conn.peer,
+                name: String(d.name || "PLAYER").slice(0, 14),
+                role: d.role === "spectator" ? "spectator" : "player",
+                host: false
+            };
+            roomPlayers = roomPlayers.filter(function (p) { return p.id !== conn.peer; });
+            // Hand out the colour AFTER dropping any stale copy of this
+            // player, so a rejoin never inherits a colour twice.
+            entry.color = randomHexColor(takenColors());
+            roomPlayers.push(entry);
+            mpSendTo(conn, {
+                type: "init",
+                seed: SEED,
+                night: nightOn,
+                started: mp.started,
+                players: roomPlayers
+            });
+            mpBroadcast({ type: "players", players: roomPlayers });
+            syncRemoteMeta();
+            renderRoom();
+            menuStatus(entry.name + " JOINED THE ROOM");
+            return;
+        }
+        // State: apply it HERE as well as relaying it. The hub used to
+        // forward the sender's pose to everyone else and drop its own
+        // copy, which is why the host could see nobody while everybody
+        // could see the host.
+        if (d.type === "state") {
+            applyRemote(d);
+            mpBroadcast(d, conn.peer);
+            return;
+        }
+
+        if (d.type === "troll") {
+            if (d.to === mp.myId) { applyTroll(d); return; }
+            var t = mp.hostConns[d.to];
+            if (t) mpSendTo(t, { type: "troll", action: d.action, from: conn.peer });
+            return;
+        }
+        if (d.type === "copGiven") {
+            if (d.to === mp.myId) { applyCopGiven(d); return; }
+            var g = mp.hostConns[d.to];
+            // re-stamp `from` (like troll) so a client can't claim
+            // someone else's cruiser as its own
+            if (g) mpSendTo(g, { type: "copGiven", to: d.to, from: conn.peer,
+                                 x: d.x, y: d.y, angle: d.angle });
+            return;
+        }
+        if (d.type === "bye") { hostDrop(conn.peer); return; }
+    }
+
+    function hostAccept(conn) {
+        conn.on("open", function () { mp.hostConns[conn.peer] = conn; });
+        conn.on("data", function (d) { hostOnData(conn, d); });
+        conn.on("close", function () { hostDrop(conn.peer); });
+        conn.on("error", function () { hostDrop(conn.peer); });
+    }
+
+    // ---- joiner side ---------------------------------------------------
+    function clientOnData(d) {
+        if (!d || typeof d !== "object") return;
+        switch (d.type) {
+            case "init":
+                mp.started = !!d.started;
+                if (typeof d.seed === "number") rebuildWorld(d.seed);
+                nightOn = !!d.night;
+                roomPlayers = d.players || [];
+                syncRemoteMeta();
+                document.getElementById("roomCodeBig").textContent = mp.code;
+                showScreen("screenRoom");
+                renderRoom();
+                menuStatus("JOINED - WAITING FOR THE HOST");
+                if (mp.started) launchMp();
+                break;
+            case "players":
+                roomPlayers = d.players || [];
+                syncRemoteMeta();
+                renderRoom();
+                break;
+            case "state": applyRemote(d); break;
+            case "night":
+                nightOn = !!d.on;
+                try { localStorage.setItem("sgr_night", nightOn ? "1" : "0"); } catch (e) {}
+                renderRoom();
+                break;
+            case "start":
+                mp.started = true;
+                if (typeof d.seed === "number") rebuildWorld(d.seed);
+                nightOn = !!d.night;
+                launchMp();
+                break;
+            case "troll": applyTroll(d); break;
+            case "copGiven": applyCopGiven(d); break;
+            case "kick":
+                mpToast("YOU WERE KICKED");
+                hardLeave();
+                showScreen("screenMulti");
+                menuStatus("KICKED FROM THE ROOM", true);
+                break;
+        }
+    }
+
+    // ---- lifecycle -----------------------------------------------------
+    function hardLeave() {
+        if (mp.joinWatchdog) { clearTimeout(mp.joinWatchdog); mp.joinWatchdog = null; }
+        if (mp.conn) {
+            mpSendTo(mp.conn, { type: "bye" });
+            try { mp.conn.close(); } catch (e) {}
+        }
+        if (mp.peer) { try { mp.peer.destroy(); } catch (e) {} }
+        mp.peer = null;
+        mp.conn = null;
+        mp.hostConns = Object.create(null);
+        remoteCars = Object.create(null);
+        mp.isHost = false;
+        mp.started = false;
+        mp.code = "";
+        mp.myId = null;
+        mp.spectating = false;
+        mp.frozenUntil = 0;
+        mp.borrowed = 0;
+        mp.targetIdx = 0;
+        mp.zoomId = null;
+        mp.color = "";
+        roomPlayers = [];
+        roomCode = "";
+        multiplayer = false;
+        trollMenuEl.classList.add("hidden");
+        hideSpecHud();
+        updateSpecButtons();
+    }
+
+    function launchMp() {
+        multiplayer = true;
+        hideMenu();
+        restartGame();
+        if (mp.myRole === "spectator") becomeSpectator("SPECTATING");
+        else { mp.spectating = false; mp.zoomId = null; hideSpecHud();
+               updateSpecButtons(); }
+        trollMenuEl.classList.add("hidden");
+    }
+
+    function hostRoom(name) {
+        if (typeof window.Peer !== "function") {
+            menuStatus("MULTIPLAYER LIBRARY FAILED TO LOAD", true);
+            return;
+        }
+        menuStatus("CHECKING CONNECTION...");
+        probeWebRtc().then(function (ok) {
+            // Only a fully dead WebRTC stack is worth blocking on. A probe
+            // that gathered candidates but couldn't loop back may still
+            // connect for real (real peers are on other machines) - let it
+            // try; the 12s watchdog reports the ICE state if it doesn't.
+            if (!ok && webRtcProbeInfo === "no candidates") {
+                menuStatus(webRtcFailMsg(), true); return;
+            }
+            hostRoomNow(name);
+        });
+    }
+
+    function hostRoomNow(name) {
+        multiplayer = true;
+        mp.isHost = true;
+        mp.started = false;
+        mp.myRole = selectedRole;
+        tryHost(makeRoomCode(), name, 0);
+    }
+
+    function tryHost(code, name, attempt) {
+        mp.code = code;
+        roomCode = code;
+        mp.myId = "sgr" + code;
+        menuStatus("OPENING ROOM...");
+        var peer;
+        try { peer = new window.Peer(mp.myId, { debug: 0, config: MP_ICE }); }
+        catch (e) { menuStatus("COULD NOT START MULTIPLAYER", true); return; }
+        mp.peer = peer;
+
+        peer.on("open", function (id) {
+            mp.myId = id;
+            roomPlayers = [{ id: id, name: name, role: mp.myRole, host: true,
+                             color: randomHexColor([]) }];
+            syncRemoteMeta();
+            document.getElementById("roomCodeBig").textContent = mp.code;
+            showScreen("screenRoom");
+            renderRoom();
+            menuStatus("ROOM CREATED - SHARE THE CODE");
+        });
+        peer.on("connection", hostAccept);
+        peer.on("error", function (err) {
+            var t = err && err.type;
+            // Somebody already owns that id - just roll a fresh code
+            if (t === "unavailable-id" && attempt < 6) {
+                try { peer.destroy(); } catch (e) {}
+                tryHost(makeRoomCode(), name, attempt + 1);
+                return;
+            }
+            menuStatus("ROOM ERROR: " + String(t || "UNKNOWN").toUpperCase(), true);
+        });
+    }
+
+    // A bare "CONNECTION ERROR" tells us nothing: a dead data channel,
+    // an ICE failure and a vanished host all look identical. Append the
+    // real WebRTC state so the message is actually actionable.
+    function connDiag(conn, err) {
+        var pc = conn && conn.peerConnection;
+        var dc = conn && conn.dataChannel;
+        var bits = [];
+        if (err) bits.push(String(err.type || err.message || err));
+        if (pc) bits.push("ice=" + pc.iceConnectionState + "/" + pc.iceGatheringState);
+        if (dc) bits.push("dc=" + dc.readyState);
+        var msg = bits.join(" ");
+        try { console.warn("[mp] connection failed: " + msg); } catch (e) {}
+        return msg ? " - " + msg : "";
+    }
+
+    // Preflight: can this browser actually open a data channel?
+    // A bare "candidates?" check is not enough - PeerJS runs with STUN
+    // AND TURN, so we mirror its exact ICE config and do a real
+    // offer/answer loopback. This also catches the Firefox-specific
+    // failure where the only host candidates are mDNS ".local" names
+    // that never resolve (DoH / mdns_proxy), which a candidate count
+    // would happily pass.
+    // Shared by the probe AND the real PeerJS peers (PeerJS passes
+    // options.config straight to RTCPeerConnection). Google STUN + our
+    // own addition of Cloudflare STUN (two independent reflexive
+    // sources means one blocked UDP path doesn't kill discovery).
+    // The PeerJS TURN entries are kept but currently dead - DNS fails
+    // on all three of their TURN hosts, so there is no relay fallback.
+    var MP_ICE = {
+        iceServers: [
+            { urls: "stun:stun.l.google.com:19302" },
+            { urls: "stun:stun.cloudflare.com:3478" },
+            { urls: ["turn:eu-0.turn.peerjs.com:3478", "turn:us-0.turn.peerjs.com:3478"],
+              username: "peerjs", credential: "peerjsp" }
+        ],
+        sdpSemantics: "unified-plan"
+    };
+    var webRtcProbe = null;
+    var webRtcProbeAt = 0;
+    var webRtcProbeResult = false;
+    var webRtcProbeInfo = "";
+
+    function webRtcFailMsg() {
+        if (webRtcProbeInfo === "no candidates") return "WEBRTC IS BLOCKED - OPEN rtc-diag.html";
+        if (webRtcProbeInfo === "mdns") return "WEBRTC STUCK ON .local/mDNS - SEE rtc-diag.html";
+        return "WEBRTC CAN'T CONNECT - OPEN rtc-diag.html";
+    }
+
+    function probeWebRtc() {
+        // The protocol harness swaps in a BroadcastChannel stand-in for
+        // PeerJS (WebRTC is blocked in this sandbox) - it needs no ICE.
+        if (window.__fakePeer) return Promise.resolve(true);
+        if (webRtcProbe) {
+            if (webRtcProbeResult) return Promise.resolve(true);
+            if (Date.now() - webRtcProbeAt < 10000) return Promise.resolve(false);
+        }
+        webRtcProbeAt = Date.now();
+        webRtcProbe = new Promise(function (resolve) {
+            var done = false, a = null, b = null;
+            var cand = 0, mdns = 0;
+            var finish = function (ok) {
+                if (done) return;
+                done = true;
+                webRtcProbeResult = ok;
+                webRtcProbeInfo = ok ? "connected"
+                    : (cand === 0 ? "no candidates"
+                       : (mdns > 0 ? "mdns" : "no route"));
+                try { if (a) a.close(); } catch (e) {}
+                try { if (b) b.close(); } catch (e) {}
+                try { console.warn("[mp] webRTC probe: " + webRtcProbeInfo +
+                                   " (cand=" + cand + " mdns=" + mdns + ")"); } catch (e) {}
+                resolve(ok);
+            };
+            try {
+                a = new RTCPeerConnection(MP_ICE);
+                b = new RTCPeerConnection(MP_ICE);
+                // Chrome/Firefox trickle candidates AFTER setLocalDescription,
+                // so a one-shot offer/answer leaves each side with ZERO remote
+                // candidates: ICE never leaves "new" and the channel can never
+                // open - a false failure. Forward trickled candidates both
+                // ways, queueing any that arrive before the remote
+                // description is set.
+                var toB = [], toA = [];
+                var give = function (pc, queue, c) {
+                    if (pc.remoteDescription && pc.remoteDescription.type) {
+                        pc.addIceCandidate(c).catch(function () {});
+                    } else queue.push(c);
+                };
+                var flush = function (pc, queue) {
+                    while (queue.length) pc.addIceCandidate(queue.shift()).catch(function () {});
+                };
+                a.onicecandidate = function (e) {
+                    if (!e.candidate) return;
+                    cand++;
+                    if (String(e.candidate.candidate || "").indexOf(".local") >= 0) mdns++;
+                    give(b, toB, e.candidate);
+                };
+                b.onicecandidate = function (e) {
+                    if (!e.candidate) return;
+                    give(a, toA, e.candidate);
+                };
+                // No candidates at all -> stop waiting immediately.
+                a.onicegatheringstatechange = function () {
+                    if (a.iceGatheringState === "complete" && cand === 0) finish(false);
+                };
+                var dc = a.createDataChannel("probe");
+                dc.onopen = function () { finish(true); };
+                b.ondatachannel = function (ev) {
+                    ev.channel.onopen = function () { finish(true); };
+                };
+                a.createOffer().then(function (o) { return a.setLocalDescription(o); })
+                    .then(function () { return b.setRemoteDescription(a.localDescription); })
+                    .then(function () { flush(b, toB); return b.createAnswer(); })
+                    .then(function (o) { return b.setLocalDescription(o); })
+                    .then(function () { return a.setRemoteDescription(b.localDescription); })
+                    .then(function () { flush(a, toA); })
+                    .catch(function () { finish(false); });
+                setTimeout(function () { finish(false); }, 8000);
+            } catch (e) { finish(false); }
+        });
+        return webRtcProbe;
+    }
+
+    function joinRoom(name, code, role) {
+        if (typeof window.Peer !== "function") {
+            menuStatus("MULTIPLAYER LIBRARY FAILED TO LOAD", true);
+            return;
+        }
+        menuStatus("CHECKING CONNECTION...");
+        probeWebRtc().then(function (ok) {
+            if (!ok && webRtcProbeInfo === "no candidates") {
+                menuStatus(webRtcFailMsg(), true); return;
+            }
+            joinRoomNow(name, code, role);
+        });
+    }
+
+    function joinRoomNow(name, code, role) {
+        multiplayer = true;
+        mp.isHost = false;
+        mp.started = false;
+        mp.code = code;
+        roomCode = code;
+        mp.myRole = role;
+        menuStatus("CONNECTING...");
+        var peer;
+        try { peer = new window.Peer({ debug: 0, config: MP_ICE }); }
+        catch (e) { menuStatus("COULD NOT START MULTIPLAYER", true); return; }
+        mp.peer = peer;
+
+        // PeerJS can sit in "have-local-offer" forever when the answer
+        // never arrives (blocked ICE, broker hiccup). Don't hang on
+        // CONNECTING... - say so, with the state we're stuck in.
+        var joinWatchdog = setTimeout(function () {
+            if (mp.conn && mp.conn.open) return;
+            var pc = mp.conn && mp.conn.peerConnection;
+            menuStatus("COULDN'T REACH THE ROOM" + (pc ? " - ice=" + pc.iceConnectionState + "/" + pc.iceGatheringState : ""), true);
+        }, 12000);
+        mp.joinWatchdog = joinWatchdog;
+
+        peer.on("open", function (id) {
+            mp.myId = id;
+            var conn = peer.connect("sgr" + code, { reliable: true });
+            if (!conn) { menuStatus("NO ROOM WITH THAT CODE", true); return; }
+            mp.conn = conn;
+            conn.on("open", function () {
+                clearTimeout(joinWatchdog);
+                mpSendTo(conn, { type: "hello", name: name, role: role });
+            });
+            conn.on("data", clientOnData);
+            conn.on("close", function () {
+                if (mp.conn !== conn) return;
+                hardLeave();
+                showScreen("screenMulti");
+                menuStatus("THE HOST CLOSED THE ROOM", true);
+            });
+            conn.on("error", function (err) {
+                clearTimeout(joinWatchdog);
+                menuStatus("CONNECTION ERROR" + connDiag(conn, err), true);
+            });
+        });
+        peer.on("error", function (err) {
+            var t = err && err.type;
+            if (mp.joinWatchdog) { clearTimeout(mp.joinWatchdog); mp.joinWatchdog = null; }
+            if (t === "peer-unavailable") menuStatus("NO ROOM WITH THAT CODE", true);
+            else menuStatus("ERROR: " + String(t || "UNKNOWN").toUpperCase(), true);
+        });
+    }
+
+    // ---- buttons -------------------------------------------------------
+    document.getElementById("btnHost").addEventListener("click", function () {
+        var name = requireName();
+        if (!name) return;
+        hostRoom(name);
+    });
+
+    document.getElementById("btnJoin").addEventListener("click", function () {
+        var name = requireName();
+        if (!name) return;
+        var code = roomEl.value.trim().toUpperCase();
+        if (!code) { menuStatus("ENTER A ROOM CODE", true); return; }
+        if (code.length < 4) { menuStatus("THAT CODE IS TOO SHORT", true); return; }
+        joinRoom(name, code, selectedRole);
+    });
+
+    document.getElementById("btnLeaveRoom").addEventListener("click", function () {
+        hardLeave();
+        showScreen("screenMulti");
+    });
+
+    // Host-only: everyone launches together on the same seed
+    document.getElementById("btnMpStart").addEventListener("click", function () {
+        if (!mp.isHost) return;
+        mp.started = true;
+        mpBroadcast({ type: "start", seed: SEED, night: nightOn });
+        launchMp();
+    });
+
+    document.getElementById("btnNightRoom").addEventListener("click", function () {
+        if (!mp.isHost) return;
+        toggleNight(true);
+        mpBroadcast({ type: "night", on: nightOn });
+        renderRoom();
+    });
+
+    // Back to the car. If you were BUSTED your run is over - fresh start
+    // from the spawn crossing. If you switched to spectator yourself,
+    // keep your score/cops/bags and just drop back onto the crossing
+    // (resuming inside the cruisers would be an instant re-bust).
+    document.getElementById("btnRespawn").addEventListener("click", function () {
+        if (!multiplayer) return;
+        var freshRun = !!mp.bustedRun;
+        mp.bustedRun = false;
+        mp.spectating = false;
+        mp.frozenUntil = 0;
+        mp.zoomId = null;
+        hideSpecHud();
+        updateSpecButtons();
+        if (freshRun) {
+            restartGame();
+        } else {
+            car.x = SPAWN_NODE * CELL;
+            car.y = SPAWN_NODE * CELL;
+            car.angle = 0;
+            car.speed = 0;
+        }
+        refreshTrollTarget();   // open menu: the action buttons go dead again
+        this.blur();
+    });
+
+    // Un-zoom: back to the whole-map overview
+    document.getElementById("btnFullMap").addEventListener("click", function () {
+        unzoom(true);
+        this.blur();
+    });
+
+    trollListEl.addEventListener("click", function (e) {
+        var t = e.target;
+        if (!t.classList || !t.classList.contains("trollBtn")) return;
+        sendTroll(t.getAttribute("data-to"), t.getAttribute("data-act"));
+    });
+
+    // The switch inside the dev menu: go to the spectator view, which is
+    // what unlocks the troll actions. The menu stays open so you watch
+    // the buttons light up; BACK TO CAR in the spectator HUD returns you.
+    btnSpectateEl.addEventListener("click", function () {
+        if (!multiplayer || !mp.code || mp.spectating) return;
+        mp.bustedRun = false;         // voluntary - going back keeps your run
+        becomeSpectator("SPECTATING");
+        refreshTrollTarget();
+        this.blur();
+    });
+
+    // TAB locks the camera onto the next player (and zooms right in
+    // on them), T opens the troll menu
+    window.addEventListener("keydown", function (e) {
+        if (!multiplayer) return;
+        if (e.code === "Tab" && mp.spectating) {
+            e.preventDefault();
+            var t = mpTargets();
+            if (!t.length) return;
+            var idx = 0;
+            if (mp.zoomId) {
+                for (var i = 0; i < t.length; i++) {
+                    if (t[i].id === mp.zoomId) { idx = (i + 1) % t.length; break; }
+                }
+            }
+            zoomTo(t[idx].id, true);
+        } else if (e.code === "KeyT" && !menuOpen && trollAvailable()) {
+            e.preventDefault();
+            toggleTrollMenu();
+        }
+    });
+
+    window.game.mp = mp;
+    window.game.remoteCars = remoteCars;
+    window.game.rebuildWorld = rebuildWorld;
+    window.game.zoomTo = zoomTo;
+    window.game.unzoom = unzoom;
+    window.game.spectate = becomeSpectator;
+    window.game.mpHandoffCops = mpHandoffCops;    // test hooks
+    window.game.applyCopGiven = applyCopGiven;
+    window.game.overviewHits = function () { return ovHits; };
+
     function loop(time) {
         // dt in seconds, clamped so a lag spike can't teleport the car
         var dt = lastTime === 0 ? 0 : (time - lastTime) / 1000;
@@ -2395,6 +3868,43 @@
         // Main menu open -> the world stays frozen behind it
         if (!menuOpen) update(dt);
         draw();
+
+        // Multiplayer: ease the other cars toward their last known pose,
+        // and ship ours out on a fixed cadence (not every frame)
+        if (multiplayer && mp.code) {
+            tickRemotes(dt);
+            mpHandoffCops();   // hand a cruiser to whoever is closer to it
+            var now = Date.now();
+            if (now - mp.sendAt >= MP_SEND_MS) {
+                mp.sendAt = now;
+                var pkt = {
+                    type: "state", id: mp.myId,
+                    x: Math.round(car.x * 10) / 10,
+                    y: Math.round(car.y * 10) / 10,
+                    angle: Math.round(car.angle * 1000) / 1000,
+                    speed: Math.round(car.speed),
+                    score: score | 0,
+                    spec: mp.spectating,
+                    borrowed: mp.borrowed | 0
+                };
+
+                // The cruisers on your tail, as [x, y, angle] triples.
+                // Whole pixels and 2-decimal radians: at this range the
+                // rounding is invisible and it keeps the packet small.
+                if (cops.length) {
+                    var myCops = [];
+                    for (var ci = 0; ci < cops.length && ci < MP_MAX_COPS; ci++) {
+                        var c = cops[ci];
+                        myCops.push([Math.round(c.x), Math.round(c.y),
+                                     Math.round(c.angle * 100) / 100]);
+                    }
+                    pkt.cops = myCops;
+                }
+
+                if (mp.isHost) mpBroadcast(pkt);
+                else mpSendTo(mp.conn, pkt);
+            }
+        }
 
         // FPS counter
         fpsFrames++;

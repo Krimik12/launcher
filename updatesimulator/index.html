@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Updating Simulator</title>
+<link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+
+<!-- Update available (PS4 "Check for Update" style) -->
+<section class="screen" id="scrUpdate">
+  <header class="ps-title">Check for Update</header>
+  <div class="ps-center">
+    <p class="ps-big">Update <span id="verText">0.01</span> is available.</p>
+    <p class="ps-sub">An update file for the system software is available.<br>
+       To check the download status of the update file, go to the [Notifications] screen.</p>
+  </div>
+  <div class="ps-actions">
+    <button class="ps-btn" id="btnNow" type="button">Update Now</button>
+    <button class="ps-btn" id="btnLater" type="button">Update Later</button>
+  </div>
+</section>
+
+<!-- Downloading: 10 second bar -->
+<section class="screen hidden" id="scrDownload">
+  <header class="ps-title">Downloads</header>
+  <div class="ps-center">
+    <p class="ps-big">Downloading update file...</p>
+    <div class="ps-bar"><div class="ps-fill" id="dlFill"></div></div>
+    <p class="ps-pct" id="dlPct">0%</p>
+    <p class="ps-sub" id="dlEta">Time remaining: 00:10</p>
+  </div>
+</section>
+
+<!-- Preparing to install: real system screen look, then it "restarts" -->
+<section class="screen hidden" id="scrPrepare">
+  <header class="ps-title">System Software Update</header>
+  <div class="ps-center align-left">
+    <p class="ps-big">Preparing to install...</p>
+    <p class="ps-sub">When preparation is complete, the PS4 will restart automatically
+       and the update file will be installed.</p>
+    <div class="ps-bar"><div class="ps-fill" id="prFill"></div></div>
+    <p class="ps-pct" id="prPct">0%</p>
+  </div>
+</section>
+
+<!-- Restarting -->
+<section class="screen hidden" id="scrRestart">
+  <div class="ps-center">
+    <div class="ps-symbols">&#9651;&nbsp;&nbsp;&#9675;&nbsp;&nbsp;&#10005;&nbsp;&nbsp;&#9633;</div>
+    <p class="ps-big">Restarting the PS4...</p>
+    <p class="ps-sub">Do not unplug the AC power cord when the power indicator
+       on the PS4 is lit or flashing.</p>
+  </div>
+</section>
+
+<!-- Black screen install: 20 second bar -->
+<section class="screen black hidden" id="scrInstall">
+  <div class="ps-center">
+    <p class="ps-big">Installing update...</p>
+    <p class="ps-sub">Do not unplug the console.</p>
+    <div class="ps-bar"><div class="ps-fill" id="inFill"></div></div>
+    <p class="ps-pct" id="inPct">0%</p>
+  </div>
+</section>
+
+<!-- Update Later = end of the run -->
+<section class="screen hidden" id="scrEnd">
+  <header class="ps-title">System Software Update</header>
+  <div class="ps-center">
+    <p class="ps-huge">Thanks for playing!</p>
+    <p class="ps-sub">Final score: <strong id="endScore">0</strong> updates installed<br>
+       Final version reached: <span id="endVer">0.01</span></p>
+  </div>
+  <div class="ps-actions">
+    <button class="ps-btn" id="btnAgain" type="button">Play again</button>
+  </div>
+</section>
+
+<script src="game.js?v=3"></script>
+</body>
+</html>
